@@ -1,6 +1,7 @@
 packages:
   - apps/*
   - packages/*
+  - scripts/*
 
 # pnpm 12 fails an install on unreviewed build scripts. These ship prebuilt
 # binaries as optional dependencies, so their install scripts are not needed.
@@ -9,6 +10,7 @@ allowBuilds:
   unrs-resolver: false
 
 # drizzle-kit pulls esbuild 0.18 through @esbuild-kit, which has a dev-server
-# advisory (GHSA-67mh-4wv8-2f99). The loader only calls transform APIs that 0.25 keeps.
+# advisory (GHSA-67mh-4wv8-2f99). The loader only calls transform APIs that 0.25
+# keeps, so the nested copy is pinned up.
 overrides:
   "@esbuild-kit/core-utils>esbuild": ^0.25.12

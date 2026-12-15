@@ -1,0 +1,25 @@
+{
+  "name": "@tokenburnmarket/synthetic",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Synthetic Usage feed: a deterministic, plausible day generator and a signed Sync uploader for a connected Device.",
+  "engines": {
+    "node": ">=22.15.0"
+  },
+  "scripts": {
+    "generate": "node --import ./resolve-hooks.mjs ./synthetic.ts generate",
+    "daemon": "node --import ./resolve-hooks.mjs ./synthetic.ts daemon",
+    "start-daemon": "./start-daemon.sh",
+    "send": "node --import ./resolve-hooks.mjs ./synthetic.ts send",
+    "connect": "node --import ./resolve-hooks.mjs ./synthetic.ts connect",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@tokenburnmarket/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "vitest": "^5.0.5"
+  }
+}
