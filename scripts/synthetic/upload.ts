@@ -1,5 +1,6 @@
 import { createSignedSync, MAX_SYNC_DAYS, type SyncDay } from "@tokenburnmarket/core";
 import type { SyntheticDevice } from "./device.ts";
+import { isSyntheticModel } from "./generator.ts";
 
 // Match the Collector's transport budget (packages/cli/src/sync.ts).
 const MAX_PAYLOAD_BYTES = 3_500_000;
@@ -11,6 +12,7 @@ function pagesFor(days: readonly SyncDay[]): SyncDay[][] {
   let page: SyncDay[] = [];
   let bytes = ENVELOPE_BYTES;
   for (const row of days) {
+    if (!isSyntheticModel(row.model)) throw new Error(`Unknown synthetic model: ${row.model}`);
     const size = Buffer.byteLength(JSON.stringify(row)) + 1; // include the comma
     if (size + ENVELOPE_BYTES > MAX_PAYLOAD_BYTES) {
       throw new Error(`${row.day} ${row.model} exceeds the Sync request budget on its own`);

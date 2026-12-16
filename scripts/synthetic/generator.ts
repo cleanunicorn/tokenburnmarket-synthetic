@@ -91,6 +91,10 @@ const MIX: readonly Mix[] = [
   { model: "gemini-4-carbon", provider: "gemini", share: 0.03, cacheRead: 0.55, cacheWrite: 0, medianInput: 1_200, medianOutput: 1_800, reasoning: 0.35 },
 ];
 
+export function isSyntheticModel(model: string): boolean {
+  return MIX.some((entry) => entry.model === model);
+}
+
 /*
   Daily message volume by UTC weekday (0 is Sunday), the heavy-user profile.
   A heavy user still has a life: weekends run about a half, Monday catches up
@@ -402,6 +406,8 @@ export interface GenerateOptions extends VolumeOptions {
   days?: number;
   /** Previously sent rows set a lower bound for each overlapping day and model. */
   previous?: readonly SyncDay[];
+  /** Exclude days already uploaded with an earlier set of model IDs. */
+  skipThrough?: string;
 }
 
 /**
@@ -427,7 +433,7 @@ export function generateSyncDays(options: GenerateOptions): SyncDay[] {
   const dates: string[] = [];
   const historyStart = shiftDay(yesterday, -count);
   for (let day = historyStart; day <= today; day = shiftDay(day, 1)) {
-    dates.push(day);
+    if (!options.skipThrough || day > options.skipThrough) dates.push(day);
   }
 
   return generateDays(options.deviceId, dates, now, volume).map((row) => {

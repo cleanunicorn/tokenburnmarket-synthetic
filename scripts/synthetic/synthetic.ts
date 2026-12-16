@@ -133,16 +133,22 @@ async function commandSend(): Promise<void> {
   const device: SyntheticDevice = { ...stored, serverUrl };
 
   const now = new Date();
+  const saved = readSendState();
   const days = generateSyncDays({
     deviceId: device.deviceId,
     now,
     days: HISTORY_DAYS,
-    previous: readSendState(),
+    previous: saved.days,
+    skipThrough: saved.skipThrough,
     intensity: flag("intensity") ? Number(flag("intensity")) : undefined,
     messagesPerDay: flag("messages-per-day") ? Number(flag("messages-per-day")) : undefined,
     jitter: flag("jitter") ? Number(flag("jitter")) : undefined,
   });
 
+  if (days.length === 0) {
+    console.log(`Previous model mix already uploaded through ${saved.skipThrough}. No new days to send.`);
+    return;
+  }
   if (hasFlag("dry-run")) {
     console.log(
       `Would upload ${days.length} rows (${days[0]?.day} to ${days.at(-1)?.day}) as Device ${device.deviceId}.`,
@@ -152,7 +158,7 @@ async function commandSend(): Promise<void> {
 
   console.log(`Uploading ${days.length} rows, ${days[0]!.day} to ${days.at(-1)!.day}, as @${device.handle}.`);
   const outcomes = await uploadSync(device, days, 60_000);
-  writeSendState(utcDay(now), days);
+  writeSendState(utcDay(now), days, saved.skipThrough);
 
   const counts = new Map<string, number>();
   for (const day of outcomes) {

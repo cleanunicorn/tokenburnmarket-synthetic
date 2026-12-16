@@ -324,14 +324,22 @@ export async function daemonTick(options: TickOptions): Promise<TickResult> {
 
   // The growing days are floored by what this Device already uploaded, which
   // the last tick left in `sent.json`.
+  const saved = readSendState();
   const days = generateSyncDays({
     deviceId: device.deviceId,
     now,
     days: historyDays,
     intensity,
     jitter: state.jitter,
-    previous: readSendState(),
+    previous: saved.days,
+    skipThrough: saved.skipThrough,
   });
+
+  if (days.length === 0) {
+    const note = `Previous model mix already uploaded through ${saved.skipThrough}. No new days to send.`;
+    console.log(`[skip] ${today}: ${note}`);
+    return { sent: false, note, days };
+  }
 
   // Rehearse against the server's own checks. A row that is not Verified, or
   // that brushes a cap, holds the whole Sync back.
@@ -360,12 +368,12 @@ export async function daemonTick(options: TickOptions): Promise<TickResult> {
   const note = `${outcomes.length} rows, ${verified} verified, intensity ${intensity}, $${totalCost.toFixed(0)} in payload`;
   console.log(`[sent] ${today}: ${note}`);
 
+  writeSendState(today, days, saved.skipThrough);
   state.lastSyncDay = today;
   state.last = { day: today, rows: days.length, intensity, at: now.toISOString() };
   state.history.push({ at: now.toISOString(), rows: days.length, verified, intensity, ok: true, note });
   state.history = state.history.slice(-40);
   writeDaemonState(state);
-  writeSendState(today, days);
 
   return { sent: true, note, days };
 }
@@ -533,7 +541,7 @@ export async function commandDaemon(): Promise<void> {
   if (hasFlag("once")) {
     const now = new Date();
     const result = await daemonTick({ device: connected, state, now });
-    if (!result.sent) process.exitCode = 1;
+    if (!result.sent && result.days.length > 0) process.exitCode = 1;
     if (!hasFlag("no-board")) await logBoard(connected.serverUrl, connected.handle, state.ramp, result.days, now);
     return;
   }
@@ -543,7 +551,7 @@ export async function commandDaemon(): Promise<void> {
   // Fire when the wall clock crosses a slot minute, or immediately when the
   // daemon starts inside one and has not sent yet.
   let lastBoardAt = 0;
-  let lastDays: SyncDay[] = readSendState();
+  let lastDays: SyncDay[] = readSendState().days;
   for (;;) {
     const now = new Date();
     const minute = now.getUTCMinutes();

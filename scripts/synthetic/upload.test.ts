@@ -1,7 +1,7 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { generateDeviceKeyPair, verifySyncBody, type SyncDay } from "@tokenburnmarket/core";
+import { generateDeviceKeyPair, KNOWN_MODELS, verifySyncBody, type SyncDay } from "@tokenburnmarket/core";
 import { afterAll, afterEach, expect, it, vi } from "vitest";
 import type { DaemonState } from "./daemon.ts";
 import { generateDays } from "./generator.ts";
@@ -32,6 +32,36 @@ afterEach(() => {
 afterAll(() => {
   vi.unstubAllEnvs();
   rmSync(dir, { recursive: true, force: true });
+});
+
+it("keeps previously uploaded dates out of the new model mix, even after a restart", async () => {
+  const legacy = ["claude-opus-5", "claude-sonnet-4-6", "claude-haiku-4-5", "gpt-5.6-sol"];
+  const days = legacy.map((model) => ({ day: "2026-12-16", model }));
+  const path = join(dir, "sent.json");
+  writeFileSync(path, JSON.stringify({ derivedOn: "2026-12-16", days }));
+  const received: SyncDay[] = [];
+  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+    const page: SyncDay[] = JSON.parse(String(init.body)).payload.days;
+    received.push(...page);
+    return Response.json({ days: page.map(({ day }) => ({ day, trustLevel: "verified" })) });
+  });
+  const tick = (date: string) => daemonTick({ device, state: state(), now: new Date(date) });
+  expect((await tick("2026-12-16T12:07:00Z")).sent).toBe(false);
+  expect(received).toHaveLength(0);
+  expect((await tick("2026-12-17T00:07:00Z")).sent).toBe(true);
+  expect(received.map((row) => row.model).sort()).toEqual([...KNOWN_MODELS].sort());
+  expect(JSON.parse(readFileSync(path, "utf8")).skipThrough).toBe("2026-12-16");
+  expect((await tick("2026-12-18T00:07:00Z")).sent).toBe(true);
+  expect(new Set(received.map((row) => row.day))).toEqual(new Set(["2026-12-17", "2026-12-18"]));
+});
+
+it("rejects an obsolete model before sending any rows", async () => {
+  const fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+  const rows = generateDays(device.deviceId, ["2026-12-18"], now);
+  await expect(uploadSync(device, [...rows, { ...rows[0]!, model: "gpt-5.6-sol" }], 60_000))
+    .rejects.toThrow("Unknown synthetic model");
+  expect(fetchMock).not.toHaveBeenCalled();
 });
 
 it("rejects a row too large for one request before uploading any earlier pages", async () => {
