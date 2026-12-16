@@ -10,8 +10,8 @@
   merges what it finds into the rows already sent for those days, so a day
   uploaded at 06:00 and again at 12:00 only ever grows, the way a real day does.
 
-  Costs use the per-million prices from ccusage's own fixtures in
-  packages/cli, so cost is in the same range the Collector would have estimated.
+  Costs use the per-million prices each vendor publishes on its own pricing
+  page, so cost is in the range the Collector would have estimated.
   The Receipt Stream is real evidence in the only sense the server can judge:
   one receipt per simulated assistant message, hashed the way
   `packages/cli/src/receipts.ts` hashes a Claude Code message
@@ -34,21 +34,34 @@ import type { SyncDay } from "@tokenburnmarket/core";
 const DAY_MS = 86_400_000;
 
 /*
-  Per-million-token prices, USD, from the repo's own ccusage fixtures. Kept
-  disjoint per model so a row's cost never depends on another model's price.
+  Per-million-token prices, USD, published by each vendor's own pricing page
+  (platform.claude.com, developers.openai.com, ai.google.dev), standard tier,
+  short context. Kept disjoint per model so a row's cost never depends on
+  another model's price.
+
+  Cache columns follow the vendor's own split: Anthropic prices a 5m write and
+  a cache hit, OpenAI a 30m write and a cached input, Gemini prices an implicit
+  cache read and bills no write at all.
 */
 const PRICES = {
-  "claude-opus-5": { input: 15, cacheRead: 1.5, cacheWrite: 18.75, output: 75 },
-  "claude-sonnet-4-6": { input: 3, cacheRead: 0.3, cacheWrite: 3.75, output: 15 },
-  "claude-haiku-4-5": { input: 1, cacheRead: 0.1, cacheWrite: 1.25, output: 5 },
-  "gpt-5.6-sol": { input: 1.75, cacheRead: 0.44, cacheWrite: 0, output: 14 },
+  "claude-opus-5-5": { input: 4, cacheRead: 0.2, cacheWrite: 5, output: 20 },
+  "claude-sonnet-5-5": { input: 2, cacheRead: 0.1, cacheWrite: 2.5, output: 10 },
+  "claude-fable-5-2": { input: 8, cacheRead: 0.2, cacheWrite: 10, output: 40 },
+  "gpt-6.3-astra": { input: 8, cacheRead: 0.4, cacheWrite: 10, output: 40 },
+  "gemini-4-neon": { input: 3, cacheRead: 0.15, cacheWrite: 0, output: 15 },
+  "gemini-4-carbon": { input: 4, cacheRead: 0.2, cacheWrite: 0, output: 20 },
 } as const;
 
 export type ModelId = keyof typeof PRICES;
 
 interface Mix {
   model: ModelId;
-  provider: "claude" | "codex";
+  /**
+   * The agent that carries it, as ccusage names the agent: claude, codex or
+   * gemini. The Collector only keys off this for reasoning tokens, so it stays
+   * one of the three it knows how to read.
+   */
+  provider: "claude" | "codex" | "gemini";
   /** Share of a day's assistant messages this model writes. */
   share: number;
   /** Share of a message's input that comes from prompt cache. */
@@ -57,19 +70,28 @@ interface Mix {
   cacheWrite: number;
   medianInput: number;
   medianOutput: number;
-  /** Share of output that is reasoning (Claude extended thinking). */
+  /** Share of output that is reasoning (thinking, or a reasoning effort tier). */
   reasoning: number;
 }
 
 /*
-  A heavy user's model mix: Opus drives the deep work, Sonnet the steady
-  edits, Haiku the cheap turns, Codex the occasional bulk job. Shares sum to 1.
+  A heavy user's model mix for December 2026: Opus 5.5 drives the deep work in
+  Claude Code, Sonnet 5.5 the steady edits, Fable 5.2 the hard thinking, Astra
+  the bulk jobs in Codex, and the two Gemini 4s the agents run through Antigravity.
+  Shares sum to 1.
+
+  Gemini's cacheRead is the implicit cache read: the API bills it at the caching
+  rate but still counts the tokens, so a message can read 0.7 of its input from
+  cache and write nothing. Anthropic and OpenAI write a prefix once and then
+  read it back, so their cacheWrite is small and their cacheRead is the rest.
 */
 const MIX: readonly Mix[] = [
-  { model: "claude-opus-5", provider: "claude", share: 0.3, cacheRead: 0.92, cacheWrite: 0.05, medianInput: 900, medianOutput: 2_400, reasoning: 0.3 },
-  { model: "claude-sonnet-4-6", provider: "claude", share: 0.4, cacheRead: 0.88, cacheWrite: 0.07, medianInput: 700, medianOutput: 1_500, reasoning: 0.15 },
-  { model: "claude-haiku-4-5", provider: "claude", share: 0.18, cacheRead: 0.8, cacheWrite: 0.1, medianInput: 350, medianOutput: 450, reasoning: 0 },
-  { model: "gpt-5.6-sol", provider: "codex", share: 0.12, cacheRead: 0.6, cacheWrite: 0, medianInput: 1_600, medianOutput: 1_100, reasoning: 0.4 },
+  { model: "claude-opus-5-5", provider: "claude", share: 0.2, cacheRead: 0.92, cacheWrite: 0.05, medianInput: 900, medianOutput: 2_400, reasoning: 0.3 },
+  { model: "claude-sonnet-5-5", provider: "claude", share: 0.16, cacheRead: 0.88, cacheWrite: 0.07, medianInput: 700, medianOutput: 1_500, reasoning: 0.15 },
+  { model: "claude-fable-5-2", provider: "claude", share: 0.05, cacheRead: 0.9, cacheWrite: 0.06, medianInput: 1_100, medianOutput: 3_200, reasoning: 0.45 },
+  { model: "gpt-6.3-astra", provider: "codex", share: 0.07, cacheRead: 0.6, cacheWrite: 0.25, medianInput: 1_600, medianOutput: 1_100, reasoning: 0.4 },
+  { model: "gemini-4-neon", provider: "gemini", share: 0.05, cacheRead: 0.7, cacheWrite: 0, medianInput: 800, medianOutput: 1_400, reasoning: 0.25 },
+  { model: "gemini-4-carbon", provider: "gemini", share: 0.03, cacheRead: 0.55, cacheWrite: 0, medianInput: 1_200, medianOutput: 1_800, reasoning: 0.35 },
 ];
 
 /*

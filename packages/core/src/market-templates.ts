@@ -27,13 +27,12 @@ export const MODEL_RACE_MODELS = MAX_TEMPLATE_OUTCOMES - 1;
   any. Ordered as a reader would expect to see them, not as a prediction.
 */
 export const KNOWN_MODELS: readonly string[] = [
-  "gpt-5.6-sol",
-  "claude-fable-5",
-  "claude-opus-5",
-  "ox-alpha",
-  "gpt-5.6-terra",
-  "gpt-5.6-luna",
-  "gemini-3-pro",
+  "claude-opus-5-5",
+  "claude-sonnet-5-5",
+  "claude-fable-5-2",
+  "gpt-6.3-astra",
+  "gemini-4-neon",
+  "gemini-4-carbon",
 ];
 
 const DAY_MS = 86_400_000;

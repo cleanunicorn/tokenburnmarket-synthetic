@@ -68,9 +68,9 @@ describe("checkEnvelope", () => {
 
   it("names a row whose receipts do not fit its tokens", () => {
     const broken = rows.map((row) =>
-      row.model === "claude-opus-5" ? { ...row, receipts: row.receipts.slice(0, 2) } : row,
+      row.model === "claude-opus-5-5" ? { ...row, receipts: row.receipts.slice(0, 2) } : row,
     );
-    const verdict = checkEnvelope(broken.find((r) => r.model === "claude-opus-5")!, NOW);
+    const verdict = checkEnvelope(broken.find((r) => r.model === "claude-opus-5-5")!, NOW);
     expect(verdict.ok).toBe(false);
     expect(verdict.problems.join(" ")).toMatch(/receipt|reported/);
   });
@@ -83,7 +83,7 @@ describe("checkEnvelope", () => {
   });
 
   it("names a cost above any model's price", () => {
-    const row = rows.find((r) => r.model === "claude-opus-5")!;
+    const row = rows.find((r) => r.model === "claude-opus-5-5")!;
     const verdict = checkEnvelope({ ...row, costUsd: row.costUsd * 500 }, NOW);
     expect(verdict.ok).toBe(false);
     expect(verdict.problems.join(" ")).toMatch(/any model's price|quarantined/);
