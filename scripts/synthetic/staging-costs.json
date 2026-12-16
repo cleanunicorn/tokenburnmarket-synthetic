@@ -1,5 +1,5 @@
 [
-  {"day": "2026-12-17", "modelCents": {"claude-fable-5-2": 79379, "claude-opus-5-5": 402658, "claude-sonnet-5-5": 27373, "gpt-6.3-astra": 58360, "gemini-4-carbon": 20082, "gemini-4-neon": 12148}},
+  {"day": "2026-12-17", "modelCents": {"claude-fable-5-2": 79379, "claude-opus-5-5": 416400, "claude-sonnet-5-5": 27373, "gpt-6.3-astra": 58360, "gemini-4-carbon": 20082, "gemini-4-neon": 12148}},
   {"day": "2026-12-18", "modelCents": {"claude-fable-5-2": 69367, "claude-opus-5-5": 170772, "claude-sonnet-5-5": 32103, "gpt-6.3-astra": 58923, "gemini-4-carbon": 19364, "gemini-4-neon": 12851}},
   {"day": "2026-12-19", "modelCents": {"claude-fable-5-2": 73929, "claude-opus-5-5": 150674, "claude-sonnet-5-5": 26463, "gpt-6.3-astra": 49540, "gemini-4-carbon": 16408, "gemini-4-neon": 10469}},
   {"day": "2026-12-20", "modelCents": {"claude-fable-5-2": 63602, "claude-opus-5-5": 112813, "claude-sonnet-5-5": 23465, "gpt-6.3-astra": 46413, "gemini-4-carbon": 16131, "gemini-4-neon": 8927}},

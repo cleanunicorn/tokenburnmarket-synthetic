@@ -29,9 +29,9 @@ describe("staging cost daemon", () => {
     const plan = stagingPlan();
     const cents = plan.map(stagingTotalCents);
     expect(plan).toHaveLength(60);
-    expect(cents.reduce((a, b) => a + b, 0)).toBe(21_268_093);
+    expect(cents.reduce((a, b) => a + b, 0)).toBe(21_281_835);
     expect(Math.min(...cents)).toBe(258_864);
-    expect(Math.max(...cents)).toBe(600_000);
+    expect(Math.max(...cents)).toBe(613_742);
     expect(plan[0].day).toBe("2026-12-17");
     expect(plan.at(-1)?.day).toBe("2027-02-14");
     const shifted = stagingPlan("2028-02-28");
