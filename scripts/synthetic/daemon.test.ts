@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inSyncSlot, nextWakeAt } from "./schedule.ts";
+import { inSyncSlot, nextWakeAt, tickDue } from "./schedule.ts";
 import type { StagingDay } from "@tokenburnmarket/core/staging";
 import { generateSyncDays, shiftDay } from "./generator.ts";
 import {
@@ -63,6 +63,68 @@ describe("inSyncSlot", () => {
   it("uses UTC even when the local date or hour differs", () => {
     expect(inSyncSlot(new Date("2026-12-15T16:07:00-08:00"))).toBe(true);
     expect(inSyncSlot(new Date("2026-12-16T06:07:00+01:00"))).toBe(false);
+  });
+});
+
+describe("tickDue", () => {
+  /**
+   * The daemon acts seven minutes into a slot, so the interesting instants are
+   * 00:07, 06:07, 12:07 and 18:07, with the edges of the window around them.
+   *
+   * A Sync window carries days ending today, so the newest day a post carries is
+   * today at every slot: 00:07 posts a stub of today, and the three later slots
+   * re-derive the same window to let today grow. `lastSyncDay` is that day.
+   * Anything behind it is a day that has not been re-posted.
+   */
+  const dueAt = (lastSyncDay: string | null, iso: string) => tickDue(lastSyncDay, new Date(iso));
+
+  it("waits for the offset minute and stops at the window's end", () => {
+    const before = dueAt(null, "2026-12-17T00:06:59.999Z");
+    const atOffset = dueAt(null, "2026-12-17T00:07:00.000Z");
+    const late = dueAt(null, "2026-12-17T00:21:59.999Z");
+    const past = dueAt(null, "2026-12-17T00:22:00.000Z");
+    expect(before).toBe(false);
+    expect(atOffset).toBe(true);
+    expect(late).toBe(false);
+    expect(past).toBe(false);
+  });
+
+  it("is due when nothing has been sent yet, at the first slot only", () => {
+    // A restart inside an open window sends at once, but a tick that already
+    // sent must not look due again before the window closes.
+    const atOffset = dueAt(null, "2026-12-17T00:07:00.000Z");
+    const laterInWindow = dueAt(null, "2026-12-17T00:21:59.999Z");
+    const nextSlot = dueAt(null, "2026-12-17T06:07:00.000Z");
+    expect(atOffset).toBe(true);
+    expect(laterInWindow).toBe(false);
+    expect(nextSlot).toBe(true);
+  });
+
+  it("posts once a day and holds every later slot of that day", () => {
+    const atMidnight = dueAt("2026-12-15", "2026-12-17T00:07:00.000Z");
+    const atSix = dueAt("2026-12-17", "2026-12-17T06:07:00.000Z");
+    const atTwelve = dueAt("2026-12-17", "2026-12-17T12:07:00.000Z");
+    const atEighteen = dueAt("2026-12-17", "2026-12-17T18:07:00.000Z");
+    expect(atMidnight).toBe(true);
+    expect(atSix).toBe(false);
+    expect(atTwelve).toBe(false);
+    expect(atEighteen).toBe(false);
+  });
+
+  it("is due again at the next midnight, and not after", () => {
+    const nextMidnight = dueAt("2026-12-17", "2026-12-18T00:07:00.000Z");
+    const laterThatDay = dueAt("2026-12-18", "2026-12-18T06:07:00.000Z");
+    expect(nextMidnight).toBe(true);
+    expect(laterThatDay).toBe(false);
+  });
+
+  it("is due again at every slot while a post is held back", () => {
+    // A tick that fails, or one the schedule holds back before it starts,
+    // leaves an older day in state and every later slot tries again.
+    const atSix = dueAt("2026-12-15", "2026-12-17T06:07:00.000Z");
+    const atTwelve = dueAt("2026-12-15", "2026-12-17T12:07:00.000Z");
+    expect(atSix).toBe(true);
+    expect(atTwelve).toBe(true);
   });
 });
 

@@ -38,7 +38,7 @@ import {
 
 const DEFAULT_SERVER_URL = "https://tokenburnmarket.vercel.app";
 
-/** Days of complete history each Sync carries, ending yesterday. */
+/** Days of history each Sync carries: the seven days ending with today. */
 const HISTORY_DAYS = 7;
 
 function usage(flag: string | undefined, env: string | undefined, fallback: string): string {

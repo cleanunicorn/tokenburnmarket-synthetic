@@ -42,7 +42,7 @@ import {
 } from "@tokenburnmarket/core";
 import { stagingTotalCents, type StagingDay } from "@tokenburnmarket/core/staging";
 import { generateSyncDays, shiftDay, utcDay } from "./generator.ts";
-import { inSyncSlot, nextWakeAt, SLOT_OFFSET_MS } from "./schedule.ts";
+import { inSyncSlot, nextWakeAt, tickDue } from "./schedule.ts";
 import { uploadSync } from "./upload.ts";
 import { readSendState, writeSendState } from "./send-state.ts";
 import { stagingPlan } from "./staging.ts";
@@ -64,8 +64,9 @@ const DAEMON_PATH = join(STATE_DIR, "daemon.json");
 const DEFAULT_SERVER_URL = "https://tokenburnmarket.vercel.app";
 
 /**
- * Days of complete history each Sync carries. The schedule feed re-derives a
- * window ending yesterday, so every posted day is complete and none is partial.
+ * Days of history each Sync carries. The window is the seven days ending with
+ * today: the schedule feed re-derives all of them, and a day the clock has
+ * just turned over is posted with whatever the feed holds for it.
  */
 const HISTORY_DAYS = 7;
 
@@ -170,9 +171,9 @@ function readDaemonState(): DaemonState | null {
   }
 }
 
-function writeDaemonState(state: DaemonState): void {
-  mkdirSync(STATE_DIR, { recursive: true, mode: 0o700 });
-  writeFileSync(DAEMON_PATH, `${JSON.stringify(state, null, 1)}\n`, { mode: 0o600 });
+function writeDaemonState(state: DaemonState, dir = STATE_DIR): void {
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  writeFileSync(join(dir, "daemon.json"), `${JSON.stringify(state, null, 1)}\n`, { mode: 0o600 });
 }
 
 /** Fresh state for the schedule feed. */
@@ -257,6 +258,12 @@ export interface TickOptions {
   historyDays?: number;
   /** Skip the board read. */
   noBoard?: boolean;
+  /**
+   * Where the tick writes: `sent.json`, `daemon.json`, and the Device identity.
+   * Default is the state directory. A test or a probe passes a scratch copy
+   * rather than the daemon's own state.
+   */
+  stateDir?: string;
 }
 
 export interface TickResult {
@@ -294,7 +301,8 @@ export async function daemonTick(options: TickOptions): Promise<TickResult> {
 
   // The growing days are floored by what this Device already uploaded, which
   // the last tick left in `sent.json`.
-  const saved = readSendState();
+  const stateDir = options.stateDir;
+  const saved = readSendState(stateDir);
   const historyDays = options.historyDays ?? HISTORY_DAYS;
 
   // The schedule is the plan. Only days the server has reached get sent: a
@@ -335,7 +343,7 @@ export async function daemonTick(options: TickOptions): Promise<TickResult> {
     const note = `envelope check failed on ${bad.length} row(s): ${bad[0]}${bad.length > 1 ? " (+more)" : ""}`;
     console.log(`[skip] ${today}: ${note}`);
     state.history.push({ at: now.toISOString(), rows: scaled.length, verified: 0, costUsd: 0, ok: false, note });
-    writeDaemonState(state);
+    writeDaemonState(state, stateDir);
     return { sent: false, note, days: scaled, latestDay: null };
   }
 
@@ -346,7 +354,7 @@ export async function daemonTick(options: TickOptions): Promise<TickResult> {
     const note = error instanceof Error ? error.message : String(error);
     console.log(`[fail] ${today}: ${note}`);
     state.history.push({ at: now.toISOString(), rows: scaled.length, verified: 0, costUsd: 0, ok: false, note });
-    writeDaemonState(state);
+    writeDaemonState(state, stateDir);
     return { sent: false, note, days: scaled, latestDay: null };
   }
 
@@ -356,12 +364,12 @@ export async function daemonTick(options: TickOptions): Promise<TickResult> {
   console.log(`[sent] ${today}: ${note}`);
 
   const latestDay = scaled.reduce((max, row) => (row.day > max ? row.day : max), scaled[0]!.day);
-  writeSendState(today, scaled, saved.skipThrough ?? latestDay);
+  writeSendState(today, scaled, saved.skipThrough ?? latestDay, stateDir);
   state.lastSyncDay = latestDay;
   state.last = { day: today, rows: outcomes.length, costUsd: totalCost, at: now.toISOString() };
   state.history.push({ at: now.toISOString(), rows: outcomes.length, verified, costUsd: totalCost, ok: true, note });
   state.history = state.history.slice(-40);
-  writeDaemonState(state);
+  writeDaemonState(state, stateDir);
 
   return { sent: true, note, days: scaled, latestDay };
 }
@@ -496,7 +504,7 @@ export async function commandDaemon(): Promise<void> {
     return;
   }
 
-  console.log(`Window: ${HISTORY_DAYS} days of history, ending yesterday.`);
+  console.log(`Window: ${HISTORY_DAYS} days of history, ending today.`);
 
   // Fire when the wall clock crosses a slot minute, or immediately when the
   // daemon starts inside one and has not sent yet.
@@ -504,7 +512,9 @@ export async function commandDaemon(): Promise<void> {
   let lastDays: SyncDay[] = readSendState().days;
   for (;;) {
     const now = new Date();
-    const due = inSyncSlot(now) && state.lastSyncDay !== utcDay(now);
+    // `state.lastSyncDay` is the newest day the last Sync posted, which is today
+    // at every slot. A day behind today is one that has not been re-posted.
+    const due = tickDue(state.lastSyncDay, now);
 
     if (due) {
       try {

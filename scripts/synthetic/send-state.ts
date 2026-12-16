@@ -9,7 +9,7 @@ import type { SyncDay } from "@tokenburnmarket/core";
 import { STATE_DIR } from "./device.ts";
 import { isSyntheticModel } from "./generator.ts";
 
-const SEND_STATE_PATH = join(STATE_DIR, "sent.json");
+const sendStatePath = (dir: string = STATE_DIR) => join(dir, "sent.json");
 
 export interface SendState {
   derivedOn: string;
@@ -18,15 +18,20 @@ export interface SendState {
   skipThrough?: string;
 }
 
-export function readSendState(): SendState {
+/**
+ * Read what this Device last uploaded. `dir` defaults to the state directory;
+ * a caller that runs against a scratch copy passes it, so a test or a probe
+ * never writes the daemon's own `sent.json`.
+ */
+export function readSendState(dir: string = STATE_DIR): SendState {
   let saved: SendState;
   try {
-    saved = JSON.parse(readFileSync(SEND_STATE_PATH, "utf8")) as SendState;
+    saved = JSON.parse(readFileSync(sendStatePath(dir), "utf8")) as SendState;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return { derivedOn: "", days: [] };
     throw error;
   }
-  if (!Array.isArray(saved.days)) throw new Error(`Invalid synthetic upload state: ${SEND_STATE_PATH}`);
+  if (!Array.isArray(saved.days)) throw new Error(`Invalid synthetic upload state: ${sendStatePath(dir)}`);
 
   // Upgrade existing state in memory. Persist the boundary with the next success.
   for (const row of saved.days) {
@@ -41,9 +46,15 @@ export function readSendState(): SendState {
   return saved;
 }
 
-export function writeSendState(derivedOn: string, days: readonly SyncDay[], skipThrough?: string): void {
-  mkdirSync(dirname(SEND_STATE_PATH), { recursive: true, mode: 0o700 });
-  const temp = `${SEND_STATE_PATH}.${process.pid}.tmp`;
+export function writeSendState(
+  derivedOn: string,
+  days: readonly SyncDay[],
+  skipThrough?: string,
+  dir: string = STATE_DIR,
+): void {
+  const path = sendStatePath(dir);
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const temp = `${path}.${process.pid}.tmp`;
   writeFileSync(temp, `${JSON.stringify({ derivedOn, days, skipThrough }, null, 1)}\n`, { mode: 0o600 });
-  renameSync(temp, SEND_STATE_PATH);
+  renameSync(temp, path);
 }

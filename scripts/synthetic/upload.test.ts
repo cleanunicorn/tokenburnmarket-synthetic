@@ -8,10 +8,21 @@ import { generateDays } from "./generator.ts";
 import { stagingPlan } from "./staging.ts";
 import { uploadSync } from "./upload.ts";
 
-const dir = mkdtempSync(join(tmpdir(), "synthetic-upload-"));
-vi.stubEnv("TBM_STATE_DIR", dir);
+/*
+  Every tick here writes `sent.json`, and each test gets its own directory so
+  one test's leftovers cannot be another's baseline. The directory is passed to
+  the tick as `stateDir` rather than set in the environment: `STATE_DIR` is
+  resolved when `device.ts` is imported, so an environment stub that lands after
+  the import leaves a tick writing the state directory of whatever machine runs
+  it.
+*/
+const roots: string[] = [];
+const scratchDir = () => {
+  const dir = mkdtempSync(join(tmpdir(), "synthetic-upload-"));
+  roots.push(dir);
+  return dir;
+};
 const { daemonTick } = await import("./daemon.ts");
-const { STATE_DIR } = await import("./device.ts");
 const device = {
   ...(await generateDeviceKeyPair()),
   deviceId: "3f9c1b2e-6a44-4c11-9d2f-8ab12e6f0d3c",
@@ -27,19 +38,19 @@ const state = (): DaemonState => ({
   history: [],
 });
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-  rmSync(join(dir, "sent.json"), { force: true });
-});
 afterAll(() => {
-  vi.unstubAllEnvs();
-  rmSync(dir, { recursive: true, force: true });
+  for (const dir of roots) rmSync(dir, { recursive: true, force: true });
 });
 
+/** A tick against the scratch state directory. */
+const tick = (run: DaemonState, at: string | Date, dir: string) =>
+  daemonTick({ device, state: run, now: at instanceof Date ? at : new Date(at), stateDir: dir });
+
 it("keeps previously uploaded dates out of the new model mix, even after a restart", async () => {
+  const dir = scratchDir();
   const legacy = ["claude-opus-5", "claude-sonnet-4-6", "claude-haiku-4-5", "gpt-5.6-sol"];
   const days = legacy.map((model) => ({ day: "2026-12-16", model }));
-  const path = join(STATE_DIR, "sent.json");
+  const path = join(dir, "sent.json");
   writeFileSync(path, JSON.stringify({ derivedOn: "2026-12-16", days }));
   const received: SyncDay[] = [];
   vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
@@ -47,12 +58,13 @@ it("keeps previously uploaded dates out of the new model mix, even after a resta
     received.push(...page);
     return Response.json({ days: page.map(({ day }) => ({ day, trustLevel: "verified" })) });
   });
-  const tick = (date: string) => daemonTick({ device, state: state(), now: new Date(date) });
+  const run = state();
+  const post = (date: string) => tick(run, date, dir);
   // The schedule starts 2026-12-17, so the 16th posts nothing and the 17th does.
-  expect((await tick("2026-12-16T12:07:00Z")).sent).toBe(false);
+  expect((await post("2026-12-16T12:07:00Z")).sent).toBe(false);
   expect(received).toHaveLength(0);
   // The schedule's first day is already reached, so the 17th posts.
-  expect((await tick("2026-12-17T00:07:00Z")).sent).toBe(true);
+  expect((await post("2026-12-17T00:07:00Z")).sent).toBe(true);
   expect(received.map((row) => row.model).sort()).toEqual([...KNOWN_MODELS].sort());
   // The legacy mix stops at the 16th; the saved rows keep only the newer mix.
   const saved = JSON.parse(readFileSync(path, "utf8"));
@@ -65,7 +77,7 @@ it("skips a daemon tick at the UTC window cutoff without uploading", async () =>
   const fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
   const run = state();
-  const result = await daemonTick({ device, state: run, now: new Date("2026-12-25T06:15:00Z") });
+  const result = await tick(run, "2026-12-25T06:15:00Z", scratchDir());
   expect(result.sent).toBe(false);
   expect(fetchMock).not.toHaveBeenCalled();
   expect(run.lastSyncDay).toBeNull();
@@ -90,6 +102,7 @@ it("rejects a row too large for one request before uploading any earlier pages",
 });
 
 it("uploads the full window in ordered, independently signed pages within the byte budget", async () => {
+  const dir = scratchDir();
   const received: SyncDay[] = [];
   const sizes: number[] = [];
   vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
@@ -105,7 +118,7 @@ it("uploads the full window in ordered, independently signed pages within the by
   });
 
   const run = state();
-  const result = await daemonTick({ device, state: run, now });
+  const result = await tick(run, now, dir);
   expect(sizes.length).toBeGreaterThan(1);
   expect(Math.max(...sizes)).toBeLessThanOrEqual(3_500_000);
   expect(received).toEqual(result.days);
@@ -122,10 +135,14 @@ it("uploads the full window in ordered, independently signed pages within the by
     expect(Math.abs(cost - approved)).toBeLessThanOrEqual(approved * 0.06);
   }
   expect(run.history).toMatchObject([{ ok: true, rows: received.length, verified: received.length }]);
-  expect(JSON.parse(readFileSync(join(STATE_DIR, "sent.json"), "utf8")).days).toEqual(received);
+  expect(JSON.parse(readFileSync(join(dir, "sent.json"), "utf8")).days).toEqual(received);
 }, 30_000);
 
 it("does not mark a partial upload as sent when a page fails", async () => {
+  const dir = scratchDir();
+  // A previous window went out, so this one fails against something saved.
+  const earlier = generateDays(device.deviceId, ["2026-12-17", "2026-12-18"], now);
+  writeFileSync(join(dir, "sent.json"), JSON.stringify({ derivedOn: "2026-12-24", days: earlier }));
   let calls = 0;
   vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
     if (++calls === 2) return new Response("unavailable", { status: 503 });
@@ -134,8 +151,8 @@ it("does not mark a partial upload as sent when a page fails", async () => {
   });
   const run = state();
   // A previous window was sent; this one fails partway, so nothing new is marked sent.
-  const saved = JSON.parse(readFileSync(join(STATE_DIR, "sent.json"), "utf8"));
-  const result = await daemonTick({ device, state: run, now });
+  const saved = JSON.parse(readFileSync(join(dir, "sent.json"), "utf8"));
+  const result = await tick(run, now, dir);
   expect(calls).toBe(2);
   expect(result.sent).toBe(false);
   expect(result.note).toContain("503");
@@ -143,5 +160,5 @@ it("does not mark a partial upload as sent when a page fails", async () => {
   expect(run.last).toBeNull();
   expect(run.history).toMatchObject([{ ok: false }]);
   // The failed tick does not overwrite what was already sent.
-  expect(JSON.parse(readFileSync(join(STATE_DIR, "sent.json"), "utf8")).days).toEqual(saved.days);
+  expect(JSON.parse(readFileSync(join(dir, "sent.json"), "utf8")).days).toEqual(saved.days);
 }, 30_000);

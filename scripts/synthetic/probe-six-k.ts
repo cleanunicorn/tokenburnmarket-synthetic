@@ -21,9 +21,14 @@ import { readSendState } from "./send-state.ts";
 import { checkEnvelope } from "./daemon.ts";
 
 const COSTS = new URL("./staging-costs.json", import.meta.url);
-const HISTORY_DAYS = 7;
 /** A Sync runs in the window that opens at 00:00 UTC (SLOT_OFFSET_MS = 7 minutes). */
 const SLOT = "00:07:00.000Z";
+/**
+ * `generateSyncDays` reads `days` as history before yesterday and always adds
+ * yesterday and today, so the daemon's 7-day window is 5 here. Passing 7 posts
+ * nine days and reads as though the daemon were carrying more than it does.
+ */
+const HISTORY_BEFORE_YESTERDAY = 5;
 
 const targets = new Map<string, number>();
 for (const entry of JSON.parse(readFileSync(COSTS, "utf8")) as { day: string; modelCents: Record<string, number> }[]) {
@@ -39,7 +44,7 @@ const now = new Date(`${day}T${SLOT}`);
 const days = generateSyncDays({
   deviceId: device.deviceId,
   now,
-  days: HISTORY_DAYS,
+  days: HISTORY_BEFORE_YESTERDAY,
   previous: sendState.days,
   skipThrough: sendState.skipThrough,
   targetCostPerDay: targets,
