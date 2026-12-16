@@ -388,10 +388,11 @@ async function logBoard(
   handle: string,
   days: readonly SyncDay[],
   now: Date,
+  schedule: readonly StagingDay[],
 ): Promise<void> {
   const board = await fetchWorldBoard(serverUrl);
   fetchCache.board = board;
-  const forecast = forecastLead(board ?? [], handle, days, now);
+  const forecast = forecastLead(board ?? [], handle, days, now, schedule);
   const me = board?.find((row) => row.handle === handle);
   const first = board?.[0];
   if (me && first) {
@@ -402,9 +403,14 @@ async function logBoard(
       `[board] #${me.rank} @${me.handle} $${me.costUsd.toLocaleString()} — first is @${first.handle} at $${first.costUsd.toLocaleString()}, gap $${gap.toLocaleString()}`,
     );
     if (forecast) {
-      console.log(
-        `[forecast] $${forecast.payloadUsd.toFixed(0)} per Sync window; if the leader stands still the lead arrives ~${forecast.leadDay}`,
-      );
+      const window = forecast.payloadUsd === null ? "nothing sent yet" : `$${forecast.payloadUsd.toFixed(0)} this window`;
+      const climb =
+        forecast.daysToLead === null
+          ? "the schedule never reaches the leader"
+          : forecast.daysToLead === 0
+            ? "already ahead"
+            : `the lead arrives in ${forecast.daysToLead} day${forecast.daysToLead === 1 ? "" : "s"}, ~${forecast.leadDay}`;
+      console.log(`[forecast] ${window}; if the leader stands still, ${climb}`);
     }
   } else {
     console.log("[board] the leaderboard would not answer");
@@ -413,39 +419,66 @@ async function logBoard(
 
 export interface RampForecast {
   board: BoardRow[];
-  /** Cost the next Sync window carries. */
-  payloadUsd: number;
-  /** When the stored total passes the leader's, if the leader stands still. */
-  leadDay: string;
+  /** The window the figure below comes from, or null when nothing was sent. */
+  payloadUsd: number | null;
+  /** Cost of the days ahead, one per Sync until the schedule ends, then the tail. */
+  dailyUsd: number | null;
+  /** Days until the stored total passes the leader's, null when we lead already. */
+  daysToLead: number | null;
+  /** `daysToLead` from today, or null. */
+  leadDay: string | null;
 }
 
 /** The board's last read, so the scheduler loop can forecast without re-fetching. */
 const fetchCache: { board: BoardRow[] | null } = { board: null };
 
 /**
- * Project the schedule against the board. The daemon's stored days climb by
- * the payload the window carries; the leader's own burn is unknown, so this
- * assumes the worst case for us and the best case for them: the leader frozen.
- * A day later in reality means they are climbing too.
+ * Project the schedule against the board. Each day the clock turns over is
+ * stored at whatever the schedule holds for it, so the climb is known day by
+ * day; the leader's own burn is unknown, so this assumes the worst case for us
+ * and the best case for them: the leader frozen. A lead earlier in reality
+ * means they are climbing too.
+ *
+ * A window the daemon has not sent yet carries no payload, so the forecast says
+ * so rather than dividing a zero by the seven days and reporting the year 2029.
  */
 export function forecastLead(
   board: BoardRow[],
   handle: string,
   days: readonly SyncDay[],
   now: Date,
+  schedule: readonly StagingDay[] = [],
 ): RampForecast | null {
   const me = board.find((row) => row.handle === handle);
   const first = board[0];
   if (!me || !first) return null;
-  const payloadUsd = days.reduce((sum, day) => sum + day.costUsd, 0);
-  // The stored days climb by the payload each Sync re-sends; the leader is
-  // assumed frozen, which is the best case for them.
-  const perDay = payloadUsd / 7;
-  const daysToLead = perDay > 0 ? Math.ceil((first.costUsd - me.costUsd) / perDay) : Infinity;
+
+  const payloadUsd = days.length > 0 ? days.reduce((sum, day) => sum + day.costUsd, 0) : null;
+  const gap = first.costUsd - me.costUsd;
+  if (gap <= 0) return { board, payloadUsd, dailyUsd: null, daysToLead: 0, leadDay: utcDay(now) };
+
+  // Walk the schedule from today, one day per Sync. A day the schedule does not
+  // carry contributes nothing, and once the schedule has ended the walk ends:
+  // past it the only honest number is the board's.
+  let stored = 0;
+  let day = utcDay(now);
+  let daysToLead: number | null = null;
+  for (let step = 0; daysToLead === null; step++) {
+    const cents = scheduleCostFor(schedule, day);
+    if (cents === null) break;
+    stored += cents / 100;
+    if (stored >= gap) daysToLead = step;
+    day = shiftDay(day, 1);
+  }
+  const tail = schedule.at(-1);
+  const tailUsd = tail ? scheduleCostFor(schedule, tail.day)! / 100 : 0;
+
   return {
     board,
     payloadUsd,
-    leadDay: shiftDay(utcDay(now), Number.isFinite(daysToLead) ? daysToLead : 999),
+    dailyUsd: tailUsd || null,
+    daysToLead,
+    leadDay: daysToLead === null ? null : shiftDay(utcDay(now), daysToLead),
   };
 }
 
@@ -500,7 +533,7 @@ export async function commandDaemon(): Promise<void> {
     const now = new Date();
     const result = await daemonTick({ device: connected, state, now });
     if (!result.sent && result.days.length > 0) process.exitCode = 1;
-    if (!hasFlag("no-board")) await logBoard(connected.serverUrl, connected.handle, result.days, now);
+    if (!hasFlag("no-board")) await logBoard(connected.serverUrl, connected.handle, result.days, now, schedule);
     return;
   }
 
@@ -509,7 +542,9 @@ export async function commandDaemon(): Promise<void> {
   // Fire when the wall clock crosses a slot minute, or immediately when the
   // daemon starts inside one and has not sent yet.
   let lastBoardAt = 0;
-  let lastDays: SyncDay[] = readSendState().days;
+  // The forecast reads the window the last tick actually sent; before the first
+  // tick there is none, and the log says so rather than reporting $0.
+  let lastSent: SyncDay[] | null = null;
   for (;;) {
     const now = new Date();
     // `state.lastSyncDay` is the newest day the last Sync posted, which is today
@@ -520,7 +555,7 @@ export async function commandDaemon(): Promise<void> {
       try {
         const result = await daemonTick({ device: connected, state, now, noBoard: hasFlag("no-board") });
         if (result.sent && result.latestDay !== null) state.lastSyncDay = result.latestDay;
-        lastDays = result.days;
+        if (result.sent) lastSent = result.days;
       } catch (error) {
         console.log(`[fail] ${utcDay(now)}: ${(error as Error).message}`);
         state.history.push({ at: new Date().toISOString(), rows: 0, verified: 0, costUsd: 0, ok: false, note: (error as Error).message });
@@ -530,7 +565,7 @@ export async function commandDaemon(): Promise<void> {
 
     if (!hasFlag("no-board") && Date.now() - lastBoardAt >= 6 * 3_600_000) {
       lastBoardAt = Date.now();
-      await logBoard(connected.serverUrl, connected.handle, lastDays, new Date()).catch(() => {});
+      await logBoard(connected.serverUrl, connected.handle, lastSent ?? [], new Date(), schedule).catch(() => {});
     }
 
     const afterTick = new Date();

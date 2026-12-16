@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { inSyncSlot, nextWakeAt, tickDue } from "./schedule.ts";
 import type { StagingDay } from "@tokenburnmarket/core/staging";
+import type { SyncDay } from "@tokenburnmarket/core";
 import { generateSyncDays, shiftDay } from "./generator.ts";
 import {
   checkEnvelope,
@@ -161,40 +162,64 @@ describe("scheduleCostFor and scheduleRange", () => {
 
 describe("forecastLead", () => {
   const board: BoardRow[] = [
-    { rank: 1, handle: "gabimoncha", costUsd: 2705 },
-    { rank: 9, handle: "cleanunicorn", costUsd: 372 },
+    { rank: 1, handle: "gabimoncha", costUsd: 3_560 },
+    { rank: 9, handle: "cleanunicorn", costUsd: 427 },
   ];
-  const now = new Date("2026-12-15T19:00:00.000Z");
-  // What a real tick carries: a 7-day window. The payload depends on the day
-  // (today is partial), so the test anchors on the function.
-  const days = generateSyncDays({ deviceId: DEVICE, now, days: 7, intensity: 1 });
-  const payload = days.reduce((sum, d) => sum + d.costUsd, 0);
+  const now = new Date("2026-12-16T20:00:00.000Z");
+  // What the daemon has in hand before its first tick: nothing sent yet.
+  const nothing = [] as SyncDay[];
+  // The approved feed starts 2026-12-17, so the 16th is a day it does not
+  // carry. Both cases below are stated from the 17th.
+  const schedule: StagingDay[] = [
+    { day: "2026-12-17", modelCents: { "claude-opus-5-5": 200_000 } },
+    { day: "2026-12-18", modelCents: { "claude-opus-5-5": 300_000 } },
+    { day: "2026-12-19", modelCents: { "claude-opus-5-5": 500_000 } },
+  ];
 
-  it("projects the lead from the payload the tick actually carries", () => {
-    const forecast = forecastLead(board, "cleanunicorn", days, now)!;
-    expect(forecast.payloadUsd).toBeCloseTo(payload, 6);
-    // Gap $2,333 over payload/7 per day, rounded up.
-    const expectedDays = Math.ceil(2333 / (payload / 7));
-    expect(forecast.leadDay).toBe(shiftDay("2026-12-15", expectedDays));
-    expect(expectedDays).toBeGreaterThanOrEqual(8);
+  const from17 = new Date("2026-12-17T08:00:00.000Z");
+  /** A feed that covers one day and then stops. */
+  const short: StagingDay[] = [{ day: "2026-12-16", modelCents: { "claude-opus-5-5": 100_000 } }];
+
+  it("walks the schedule day by day, one day per Sync", () => {
+    // $2,000 on the 17th and $3,000 on the 18th against a gap of $3,133: the
+    // 17th is not enough, the 18th is, so the lead is a day after the first post.
+    const forecast = forecastLead(board, "cleanunicorn", nothing, from17, schedule)!;
+    expect(forecast.daysToLead).toBe(1);
+    expect(forecast.leadDay).toBe("2026-12-18");
+    expect(forecast.payloadUsd).toBeNull();
+  });
+
+  it("says so when nothing has been sent yet, instead of dividing a zero", () => {
+    const forecast = forecastLead(board, "cleanunicorn", nothing, from17, schedule)!;
+    expect(forecast.payloadUsd).toBeNull();
+    expect(forecast.dailyUsd).toBe(5_000);
+  });
+
+  it("reports the window the last tick carried when there was one", () => {
+    const days = generateSyncDays({ deviceId: DEVICE, now, days: 7, intensity: 1 });
+    const forecast = forecastLead(board, "cleanunicorn", days, now, schedule)!;
+    expect(forecast.payloadUsd).toBeCloseTo(days.reduce((sum, d) => sum + d.costUsd, 0), 6);
+  });
+
+  it("stops where the schedule ends and reports no lead", () => {
+    const forecast = forecastLead(board, "cleanunicorn", nothing, now, short)!;
+    // The feed starts the 17th, so on the 16th there is nothing to walk.
+    expect(forecast.daysToLead).toBeNull();
+    expect(forecast.leadDay).toBeNull();
+  });
+
+  it("needs no forecast at all once we are ahead", () => {
+    const ahead: BoardRow[] = [
+      { rank: 1, handle: "cleanunicorn", costUsd: 4_000 },
+      { rank: 2, handle: "gabimoncha", costUsd: 3_560 },
+    ];
+    const forecast = forecastLead(ahead, "cleanunicorn", nothing, now, schedule)!;
+    expect(forecast.daysToLead).toBe(0);
+    expect(forecast.leadDay).toBe("2026-12-16");
   });
 
   it("returns null when we are not on the board", () => {
-    expect(forecastLead(board, "stranger", days, now)).toBeNull();
-  });
-
-  it("projects a later day once the payload grows", () => {
-    const later = new Date("2026-12-21T19:00:00.000Z");
-    const bigDays = generateSyncDays({ deviceId: DEVICE, now: later, days: 7, intensity: 8 });
-    const forecast = forecastLead(board, "cleanunicorn", bigDays, later)!;
-    const bigPayload = bigDays.reduce((sum, d) => sum + d.costUsd, 0);
-    // The x8 window carries about eight times the x1 window, against the
-    // same gap: a sooner projection than at x1.
-    expect(bigPayload).toBeGreaterThan(payload * 6);
-    const x1Days = Math.ceil(2333 / (payload / 7));
-    const x8Days = Math.ceil(2333 / (bigPayload / 7));
-    expect(x8Days).toBeLessThan(x1Days);
-    expect(forecast.leadDay).toBe(shiftDay("2026-12-21", x8Days));
+    expect(forecastLead(board, "stranger", nothing, now, schedule)).toBeNull();
   });
 });
 
