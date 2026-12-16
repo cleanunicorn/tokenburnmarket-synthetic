@@ -35,12 +35,12 @@ export function nextWakeAt(now: Date): number {
  * re-derive the same window to let today grow. Anything in `lastSyncDay` behind
  * today is therefore a day that has not been re-posted, and the next slot is due.
  *
- * With nothing sent yet, a restart inside an open window sends at once, but a
- * tick that already sent does not look due again before the window closes:
- * past the offset there is no room for another post.
+ * With nothing sent yet, a restart inside an open window sends at once. The
+ * scheduler sleeps to the next slot after every tick, so a failed tick does
+ * not retry inside the same window.
  */
 export function tickDue(lastSyncDay: string | null, now: Date): boolean {
   if (!inSyncSlot(now)) return false;
-  if (lastSyncDay === null) return now.getTime() - syncSlotStart(now).getTime() < SLOT_OFFSET_MS + 1_000;
+  if (lastSyncDay === null) return true;
   return lastSyncDay < utcDay(now);
 }

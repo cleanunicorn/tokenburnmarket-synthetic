@@ -162,3 +162,33 @@ it("does not mark a partial upload as sent when a page fails", async () => {
   // The failed tick does not overwrite what was already sent.
   expect(JSON.parse(readFileSync(join(dir, "sent.json"), "utf8")).days).toEqual(saved.days);
 }, 30_000);
+
+it("posts only schedule days, and a re-derived day never exceeds its figure", async () => {
+  const dir = scratchDir();
+  const posts: SyncDay[][] = [];
+  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+    const page: SyncDay[] = JSON.parse(String(init.body)).payload.days;
+    posts.at(-1)!.push(...page);
+    return Response.json({ days: page.map(({ day }) => ({ day, trustLevel: "verified" })) });
+  });
+  const run = state();
+  for (const at of ["2026-12-17T00:07:00Z", "2026-12-18T00:07:00Z", "2026-12-19T00:07:00Z"]) {
+    posts.push([]);
+    expect((await tick(run, at, dir)).sent).toBe(true);
+  }
+  const plan = stagingPlan();
+  // A fresh Device's first post carries the schedule's first day and nothing
+  // from before it at the profile's volume.
+  expect(new Set(posts[0]!.map((row) => row.day))).toEqual(new Set(["2026-12-17"]));
+  for (const post of posts) {
+    for (const day of new Set(post.map((row) => row.day))) {
+      const cents = Math.round(post.filter((row) => row.day === day).reduce((sum, row) => sum + row.costUsd, 0) * 100);
+      expect(cents).toBeLessThanOrEqual(scheduleCostFor(plan, day)!);
+    }
+  }
+  // Yesterday re-derived the next day is the row already sent, model for model.
+  const key = (row: SyncDay) => `${row.model} ${row.costUsd}`;
+  const first = posts[1]!.filter((row) => row.day === "2026-12-18").map(key).sort();
+  const again = posts[2]!.filter((row) => row.day === "2026-12-18").map(key).sort();
+  expect(again).toEqual(first);
+}, 60_000);

@@ -90,14 +90,17 @@ describe("tickDue", () => {
     expect(past).toBe(false);
   });
 
-  it("is due when nothing has been sent yet, at the first slot only", () => {
-    // A restart inside an open window sends at once, but a tick that already
-    // sent must not look due again before the window closes.
+  it("is due whenever nothing has been sent yet and a window is open", () => {
+    // A restart inside an open window sends at once. The scheduler wakes a
+    // second past the offset, so a rule that only fired at the offset itself
+    // would never send from a fresh state.
     const atOffset = dueAt(null, "2026-12-17T00:07:00.000Z");
-    const laterInWindow = dueAt(null, "2026-12-17T00:21:59.999Z");
+    const afterWake = dueAt(null, "2026-12-17T00:07:01.005Z");
+    const laterInWindow = dueAt(null, "2026-12-17T00:14:59.999Z");
     const nextSlot = dueAt(null, "2026-12-17T06:07:00.000Z");
     expect(atOffset).toBe(true);
-    expect(laterInWindow).toBe(false);
+    expect(afterWake).toBe(true);
+    expect(laterInWindow).toBe(true);
     expect(nextSlot).toBe(true);
   });
 

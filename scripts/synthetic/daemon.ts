@@ -328,10 +328,12 @@ export async function daemonTick(options: TickOptions): Promise<TickResult> {
     previous: saved.days,
     skipThrough: saved.skipThrough,
     targetCostPerDay: target,
-  });
+  }).filter((row) => target.has(row.day));
 
   if (scaled.length === 0) {
-    const note = `Previous model mix already uploaded through ${saved.skipThrough}. No new days to send.`;
+    const note = saved.skipThrough
+      ? `Previous model mix already uploaded through ${saved.skipThrough}. No new days to send.`
+      : `No schedule day in the window ending ${today}.`;
     console.log(`[skip] ${today}: ${note}`);
     return { sent: false, note, days: scaled, latestDay: null };
   }
@@ -364,7 +366,7 @@ export async function daemonTick(options: TickOptions): Promise<TickResult> {
   console.log(`[sent] ${today}: ${note}`);
 
   const latestDay = scaled.reduce((max, row) => (row.day > max ? row.day : max), scaled[0]!.day);
-  writeSendState(today, scaled, saved.skipThrough ?? latestDay, stateDir);
+  writeSendState(today, scaled, saved.skipThrough, stateDir);
   state.lastSyncDay = latestDay;
   state.last = { day: today, rows: outcomes.length, costUsd: totalCost, at: now.toISOString() };
   state.history.push({ at: now.toISOString(), rows: outcomes.length, verified, costUsd: totalCost, ok: true, note });
@@ -407,9 +409,11 @@ async function logBoard(
       const climb =
         forecast.daysToLead === null
           ? "the schedule never reaches the leader"
-          : forecast.daysToLead === 0
+          : gap <= 0
             ? "already ahead"
-            : `the lead arrives in ${forecast.daysToLead} day${forecast.daysToLead === 1 ? "" : "s"}, ~${forecast.leadDay}`;
+            : forecast.daysToLead === 0
+              ? "the lead arrives today"
+              : `the lead arrives in ${forecast.daysToLead} day${forecast.daysToLead === 1 ? "" : "s"}, ~${forecast.leadDay}`;
       console.log(`[forecast] ${window}; if the leader stands still, ${climb}`);
     }
   } else {
@@ -518,7 +522,7 @@ export async function commandDaemon(): Promise<void> {
 
   // A jitter flag on an existing state file rides along, so a restart can
   // retune the noise without erasing the schedule.
-  if (flag("jitter") !== undefined && state.jitter === undefined) {
+  if (flag("jitter") !== undefined && Number(flag("jitter")) !== state.jitter) {
     state = { ...state, jitter: Number(flag("jitter")) };
     writeDaemonState(state);
   }
@@ -527,13 +531,13 @@ export async function commandDaemon(): Promise<void> {
   const range = scheduleRange(schedule);
   console.log(`Daemon for @${connected.handle}, Device ${connected.deviceId}. Slots at :07 UTC, state in ${DAEMON_PATH}`);
   console.log(`Schedule: ${range ? `${range.first} to ${range.last}, ${schedule.length} days` : "empty"}, posted to ${serverUrl}`);
-  console.log(`Jitter: ${state.jitter === undefined ? "generator default" : `x${1 + state.jitter} to x${1 - state.jitter} by day`}`);
+  console.log(`Jitter: ${state.jitter === undefined ? "generator default" : `x${1 - state.jitter} to x${1 + state.jitter} by day`}`);
 
   if (hasFlag("once")) {
     const now = new Date();
     const result = await daemonTick({ device: connected, state, now });
     if (!result.sent && result.days.length > 0) process.exitCode = 1;
-    if (!hasFlag("no-board")) await logBoard(connected.serverUrl, connected.handle, result.days, now, schedule);
+    if (!hasFlag("no-board")) await logBoard(connected.serverUrl, connected.handle, result.sent ? result.days : [], now, schedule);
     return;
   }
 

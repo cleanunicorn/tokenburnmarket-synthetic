@@ -245,6 +245,8 @@ function shapeOfDay(
   day: string,
   now: Date,
   volume: VolumeOptions,
+  /** A day asked for a fixed figure is that whole day's figure, at any hour. */
+  whole = false,
 ): DayShape {
   const today = utcDay(now);
   const intensity = volume.intensity ?? 1;
@@ -255,7 +257,7 @@ function shapeOfDay(
   const rare = unitFloat(seed, 1);
   const spike = rare > 0.96 ? 1.9 : rare < 0.04 ? 0.55 : 1;
 
-  const fraction = day < today ? 1 : Math.min(1, Math.max(0.08, now.getUTCHours() / 24 + 0.05));
+  const fraction = whole || day < today ? 1 : Math.min(1, Math.max(0.08, now.getUTCHours() / 24 + 0.05));
   return {
     messages: Math.round(base * noise * spike * fraction),
     size: jitterFactor(deviceId, day, volume.jitter ?? DEFAULT_JITTER),
@@ -410,7 +412,13 @@ export function generateDays(
 ): GeneratedRow[] {
   const rows: GeneratedRow[] = [];
   for (const day of days) {
-    const shape = shapeOfDay(deviceId, day, now, volume);
+    const targetCostUsd = targetCostPerDay?.get(day) ?? volume.targetCostUsd;
+    const fixed = targetCostUsd !== undefined && targetCostUsd > 0;
+    // A fixed-cost day is shaped as the whole day whenever it is derived, so
+    // its per-model split does not shift as today turns into yesterday. A
+    // shifting split would let the merge with an earlier reading take each
+    // model's larger share and post the day over its figure.
+    const shape = shapeOfDay(deviceId, day, now, volume, fixed);
     const counts = MIX.map((mix) => Math.max(MIN_MESSAGES_PER_MODEL, Math.round(shape.messages * mix.share)));
     // Rounding can push a day past its shape by a few messages; keep the
     // weekday number honest rather than the shares.
@@ -425,7 +433,6 @@ export function generateDays(
     // is left to absorb the rest, which keeps it near 1 instead of inflating
     // every turn past the per-receipt cap.
     let sizeMultiplier = 1;
-    const targetCostUsd = targetCostPerDay?.get(day) ?? volume.targetCostUsd;
     const baselineRows = MIX.map((mix, i) => buildRowScaled(deviceId, day, mix, counts[i]!, shape, 1));
     const baseline = baselineRows.reduce((sum, row) => sum + row.costUsd, 0);
     if (targetCostUsd !== undefined && targetCostUsd > 0) {
@@ -539,23 +546,29 @@ export function generateSyncDays(options: GenerateOptions): SyncDay[] {
   // after it: a day lands at or under its approved cost, never over.
   const targetOf = options.targetCostPerDay ?? undefined;
   const generated = generateDays(options.deviceId, dates, now, volume, targetOf);
-  return generated.map((row) => {
+  const merged = generated.map((row) => {
     const earlier = sent.get(key(row));
-    const merged = earlier ? mergeRow(earlier, row) : row;
+    return earlier ? mergeRow(earlier, row) : row;
+  });
+
+  // The figure is the whole day's, so the cap is the day's sum, not one row's.
+  const dayCost = new Map<string, number>();
+  for (const row of merged) dayCost.set(row.day, (dayCost.get(row.day) ?? 0) + row.costUsd);
+  return merged.map((row) => {
     const target = targetOf?.get(row.day) ?? volume.targetCostUsd;
-    if (target !== undefined && merged.costUsd > target) {
-      const shrink = target / merged.costUsd;
-      const floor = (n: number) => Math.floor(n * shrink);
-      return {
-        ...merged,
-        inputTokens: floor(merged.inputTokens),
-        cachedInputTokens: floor(merged.cachedInputTokens),
-        cacheWriteTokens: floor(merged.cacheWriteTokens),
-        outputTokens: floor(merged.outputTokens),
-        reasoningTokens: floor(merged.reasoningTokens),
-        costUsd: target,
-      };
-    }
-    return merged;
+    const total = dayCost.get(row.day)!;
+    if (target === undefined || total <= target + 0.005) return row;
+    const shrink = target / total;
+    const floor = (n: number) => Math.floor(n * shrink);
+    return {
+      ...row,
+      inputTokens: floor(row.inputTokens),
+      cachedInputTokens: floor(row.cachedInputTokens),
+      cacheWriteTokens: floor(row.cacheWriteTokens),
+      outputTokens: floor(row.outputTokens),
+      reasoningTokens: floor(row.reasoningTokens),
+      // Cents round down so the day's rows never sum past its figure.
+      costUsd: Math.floor(row.costUsd * shrink * 100) / 100,
+    };
   });
 }
