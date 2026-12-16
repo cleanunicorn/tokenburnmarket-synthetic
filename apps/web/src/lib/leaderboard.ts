@@ -108,6 +108,8 @@ export function previousPeriodRange(period: Period, now: Date): DayRange | null 
 
 /** One Builder's totals over a Season, before ranking. */
 export interface BoardEntry {
+  /** A labeled staging fixture has no Builder profile or Trust Level. */
+  synthetic?: true;
   builderId: string;
   handle: string;
   avatarUrl: string | null;
@@ -149,7 +151,7 @@ export function metricValue(entry: BoardEntry, metric: Metric): number {
   return entry.creditsWon;
 }
 
-function sortEntries(entries: readonly BoardEntry[], metric: Metric): BoardEntry[] {
+export function sortEntries(entries: readonly BoardEntry[], metric: Metric): BoardEntry[] {
   return [...entries].sort((a, b) => {
     const difference = metricValue(b, metric) - metricValue(a, metric);
     return difference !== 0 ? difference : a.handle.localeCompare(b.handle);

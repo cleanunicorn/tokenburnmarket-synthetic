@@ -12,6 +12,7 @@
     "check": "tsc --noEmit",
     "daemon": "node --import ./resolve-hooks.mjs ./synthetic.ts daemon",
     "start-daemon": "./start-daemon.sh",
+    "staging": "node --import ./resolve-hooks.mjs ./synthetic.ts staging",
     "send": "node --import ./resolve-hooks.mjs ./synthetic.ts send",
     "connect": "node --import ./resolve-hooks.mjs ./synthetic.ts connect",
     "test": "vitest run --passWithNoTests"
@@ -21,6 +22,7 @@
   },
   "devDependencies": {
     "@types/node": "^24.19.2",
+    "typescript": "^5.9.3",
     "vitest": "^5.0.5"
   }
 }

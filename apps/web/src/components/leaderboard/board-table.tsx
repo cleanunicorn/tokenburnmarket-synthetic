@@ -101,10 +101,16 @@ export function BoardTable({
                 ) : (
                   <span className="h-[22px] w-[22px] shrink-0 rounded-full border border-border bg-surface-sunken" />
                 )}
-                <Link href={`/@${row.handle}`} className="truncate hover:text-primary-text">
-                  {row.handle}
-                </Link>
-                <VerifiedBadge row={row} />
+                {row.synthetic ? (
+                  <Badge tone="reported">{row.handle}</Badge>
+                ) : (
+                  <>
+                    <Link href={`/@${row.handle}`} className="truncate hover:text-primary-text">
+                      {row.handle}
+                    </Link>
+                    <VerifiedBadge row={row} />
+                  </>
+                )}
               </span>
               <span className="type-data text-right text-[0.95rem] tabular-nums">
                 {formatMetric(row.value, metric)}

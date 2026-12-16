@@ -18,6 +18,7 @@ import {
   periodRange,
   previousPeriodRange,
   rankEntries,
+  sortEntries,
   type BoardEntry,
   type BoardRow,
   type DayRange,
@@ -25,6 +26,7 @@ import {
   type Period,
 } from "./leaderboard";
 import type { Region } from "./regions";
+import { stagingEnabled, stagingEntry } from "./staging-costs";
 
 /** How deep a board page goes. Ranks below this are not interesting to anyone. */
 export const BOARD_LIMIT = 100;
@@ -220,10 +222,17 @@ export async function board(request: BoardRequest, now = new Date()): Promise<Bo
   const before =
     request.comparePrevious === false ? null : previousPeriodRange(request.period, now);
 
-  const [entries, previous] = await Promise.all([
-    boardEntries(request.scope, range, request.metric, limit),
-    before ? boardEntries(request.scope, before, request.metric, limit) : Promise.resolve(undefined),
-  ]);
+  async function seasonEntries(period: DayRange) {
+    const includeTest = stagingEnabled() && request.scope.kind === "world" && request.metric === "cost";
+    const [entries, fixture] = await Promise.all([
+      boardEntries(request.scope, period, request.metric, limit),
+      includeTest ? stagingEntry(period) : null,
+    ]);
+    // Apply the same depth to both seasons, including the landing preview.
+    return fixture ? sortEntries([...entries, fixture], request.metric).slice(0, limit) : entries;
+  }
+
+  const [entries, previous] = await Promise.all([seasonEntries(range), before ? seasonEntries(before) : undefined]);
 
   const rows = rankEntries(entries, request.metric, previous);
   return { rows, range, total: rows.reduce((sum, row) => sum + row.value, 0) };
@@ -238,6 +247,6 @@ export async function board(request: BoardRequest, now = new Date()): Promise<Bo
 */
 export const cachedBoard = unstable_cache(
   (request: BoardRequest) => board(request),
-  ["leaderboard-board"],
+  ["leaderboard-board", stagingEnabled() ? "staging" : "regular"],
   { revalidate: SYNC_SLOT_HOURS * 3600, tags: ["leaderboard"] },
 );

@@ -1,0 +1,36 @@
+# Staging leaderboard
+
+Run `pnpm --filter @tokenburnmarket/synthetic staging` from the repository root
+to preview all 60 days offline. This command needs no configuration and writes
+no state. The amounts in [staging-costs.json](./staging-costs.json) are integer
+cents for six models. They average $3,500.77 per day from December 17, 2026
+through February 14, 2027. Use `--start-day=YYYY-MM-DD` to shift the series.
+
+## Before enabling uploads
+
+Use a separate staging database. Apply the schema migrations with
+`pnpm --filter @tokenburnmarket/web db:migrate` against that database.
+Enable `TBM_STAGING_ENABLED=1` on the web server and set a dedicated random
+`TBM_STAGING_SECRET` of at least 32 characters in both environments.
+Vercel production deployments disable this route.
+
+Set `TBM_STAGING_SERVER` in the daemon environment to the staging origin.
+Use HTTPS, or HTTP on localhost for development. The client refuses the public
+site and redirects. It reads no Device credentials. The normal daemon and its
+background launcher are separate from this test.
+
+## When ready to post
+
+Adding `--run` to the preview command starts the staging daemon and authorizes
+uploads. With `--run --once`, it processes due dates once and exits.
+`--dry-run` always selects the offline preview.
+
+The daemon posts a full daily fixture at 00:07 UTC. It catches up on startup,
+retries failed batches after 15 minutes and exits after the final date.
+Each date has one row in `staging_costs`. Replaying a date replaces that row.
+Changing the start day does not remove previously posted dates.
+
+Only the World cost leaderboard includes the **Synthetic test** row.
+The endpoint `POST /api/staging/costs` stores no Usage, receipts, token counts,
+or credits. These fixtures never enter market settlement. Disable the staging
+flag to hide the row and reject further posts.

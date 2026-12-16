@@ -590,3 +590,10 @@ export const quarantineReviews = pgTable(
 );
 
 export type QuarantineReviewRow = typeof quarantineReviews.$inferSelect;
+
+// Staging leaderboard fixtures have no Builder, Device, receipts or credit ledger.
+export const stagingCosts = pgTable("staging_costs", {
+  day: date("day").primaryKey(),
+  modelCents: jsonb("model_cents").$type<Record<string, number>>().notNull(),
+  totalCents: integer("total_cents").notNull(),
+});

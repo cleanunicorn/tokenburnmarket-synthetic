@@ -2,8 +2,9 @@
 /*
   A synthetic Usage feed for tokenburnmarket.
 
-  Three commands:
+  Commands:
 
+    daemon --staging  Preview the cost fixture. Only --run enables the staging daemon.
     connect   Generate a Device keypair, ask the server for a connect code,
               wait for the short code to be approved in a browser, store the
               Device token.
@@ -246,7 +247,17 @@ async function commandConnect(): Promise<void> {
 
 /* ------------------------------------------------------------------ */
 
-const [command] = process.argv.slice(2);
+const [command, ...args] = process.argv.slice(2);
+const staging = command === "staging" || hasFlag("staging");
+const stagingConfigured = process.env.TBM_STAGING_ENABLED === "1" ||
+  process.env.TBM_STAGING_SERVER || process.env.TBM_STAGING_SECRET;
+if (args.some((arg) => arg.startsWith("--staging="))) {
+  throw new Error("Use the staging command and set TBM_STAGING_SERVER in the environment.");
+}
+if (staging && command !== "daemon" && command !== "staging") throw new Error("Use daemon --staging for the staging cost fixture.");
+if (!staging && ["connect", "send", "daemon"].includes(command) && (stagingConfigured || hasFlag("run"))) {
+  throw new Error("Staging options require daemon --staging. Refusing to use the regular Device.");
+}
 switch (command) {
   case "generate":
     commandGenerate();
@@ -257,18 +268,26 @@ switch (command) {
   case "connect":
     await commandConnect();
     break;
+  case "staging":
   case "daemon":
-    await commandDaemon();
+    if (staging) {
+      const { commandStaging } = await import("./staging.ts");
+      await commandStaging(args);
+    } else {
+      if (hasFlag("dry-run")) throw new Error("Use generate or daemon --staging for an offline preview.");
+      await commandDaemon();
+    }
     break;
   default:
     console.log(
-      `usage: node scripts/synthetic/synthetic.ts <connect|generate|send|daemon> [flags]
-       or: pnpm --filter @tokenburnmarket/synthetic <connect|generate|send|daemon>
+      `usage: node scripts/synthetic/synthetic.ts <connect|generate|send|daemon|staging> [flags]
+       or: pnpm --filter @tokenburnmarket/synthetic <connect|generate|send|daemon|staging>
 
   connect    approve a Device in the browser, store its token
   generate   print the days this Device would upload, no network
   send       upload the days, signed
   daemon     loop: sync at the slots, ramp volume, check every row first
+  staging    preview test costs, --run to enable staging only
 
   flags      --server=URL --device-name=NAME --dry-run --no-board --once
              --intensity=X --messages-per-day=X --target=X --steps=X
