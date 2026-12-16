@@ -62,14 +62,30 @@ describe("staging cost daemon", () => {
     expect(post).not.toHaveBeenCalled();
   });
 
-  it("retries a failure, waits for the next day, and stops after the last date", async () => {
-    vi.setSystemTime(new Date("2027-02-13T23:10:00Z"));
+  it("defers overdue fixtures outside UTC windows, including with --once", async () => {
+    vi.setSystemTime(new Date("2027-02-14T06:15:00Z"));
+    await commandStaging(["--run", "--once"]);
+    expect(post).not.toHaveBeenCalled();
+    vi.setSystemTime(new Date("2027-02-14T11:00:00Z"));
+    post.mockResolvedValueOnce(Response.json({ accepted: 60 }));
+    await commandStaging(["--run"]);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(new Date().toISOString()).toBe("2027-02-14T12:07:00.000Z");
+  });
+
+  it("retries in the next UTC slot, then waits for the final day", async () => {
+    vi.setSystemTime(new Date("2027-02-13T12:07:00Z"));
     vi.spyOn(console, "error").mockImplementation(() => {});
+    let retriedAt: string | undefined;
     post.mockResolvedValueOnce(new Response(null, { status: 503 }))
-      .mockResolvedValueOnce(Response.json({ accepted: 59 }))
+      .mockImplementationOnce(async () => {
+        retriedAt = new Date().toISOString();
+        return Response.json({ accepted: 59 });
+      })
       .mockResolvedValueOnce(Response.json({ accepted: 1 }));
     await commandStaging(["--run"]);
     expect(post).toHaveBeenCalledTimes(3);
+    expect(retriedAt).toBe("2027-02-13T18:07:00.000Z");
     expect(post.mock.calls[0][1]?.body).toBe(post.mock.calls[1][1]?.body);
     expect(JSON.parse(String(post.mock.calls[2][1]?.body))).toEqual({ days: stagingPlan().slice(-1) });
     expect(new Date().toISOString()).toBe("2027-02-14T00:07:00.000Z");

@@ -4,9 +4,8 @@
 
   What it does, in order of importance:
 
-  1. Syncs four times a day, seven minutes into each Sync Slot (00:07, 06:07,
-     12:07, 18:07 UTC). A minute into the window like everyone else's automatic
-     Collector, never on the hour with the herd.
+  1. Checks at 00:07, 06:07, 12:07 and 18:07 UTC until one Sync succeeds
+     for the UTC day. Restarts use the server's automatic Sync windows.
   2. Ramps volume on a schedule. A Device that appeared yesterday with a week
      of history and jumps straight to whale numbers is a story; one whose burn
      doubles, then doubles again over a few days, is a person who turned up the
@@ -44,10 +43,12 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   checkPlausibility,
+  inSyncWindow,
   usageDayInputFromSyncDay,
   type SyncDay,
 } from "@tokenburnmarket/core";
 import { generateSyncDays, shiftDay, utcDay } from "./generator.ts";
+import { nextWakeAt } from "./schedule.ts";
 import { uploadSync } from "./upload.ts";
 import { readSendState, writeSendState } from "./send-state.ts";
 import {
@@ -67,9 +68,7 @@ const DAEMON_PATH = join(STATE_DIR, "daemon.json");
 
 const DEFAULT_SERVER_URL = "https://tokenburnmarket.vercel.app";
 
-/** Minutes into the Sync Slot the daemon fires. Off the hour, like a person's cron. */
-const SLOT_MINUTE = 7;
-const SLOTS_UTC = [0, 6, 12, 18];
+export { inSyncWindow as inSyncSlot };
 
 /** Days of complete history each Sync carries while the ramp is running. */
 const RAMP_HISTORY_DAYS = 7;
@@ -153,7 +152,7 @@ export interface DaemonState {
   ramp: RampStep[];
   /** How far a day's message sizes swing. Absent means the generator's default. */
   jitter?: number;
-  /** Day the last Sync ran, so a restart in the same slot does not double-fire. */
+  /** Last successful UTC day, retained across restarts. */
   lastSyncDay: string | null;
   /** What the last Sync sent: rows, day, intensity. */
   last: { day: string; rows: number; intensity: number; at: string } | null;
@@ -318,6 +317,11 @@ export interface TickResult {
  */
 export async function daemonTick(options: TickOptions): Promise<TickResult> {
   const { device, state, now } = options;
+  if (!inSyncWindow(now)) {
+    const note = "Outside the automatic UTC sync window.";
+    console.log(`[skip] ${now.toISOString()}: ${note}`);
+    return { sent: false, note, days: [] };
+  }
   const today = utcDay(now);
   const intensity = intensityFor(state.ramp, today);
   const historyDays = options.historyDays ?? windowDays(state.ramp, now);
@@ -354,7 +358,7 @@ export async function daemonTick(options: TickOptions): Promise<TickResult> {
 
   let outcomes;
   try {
-    outcomes = await uploadSync(device, days, 120_000);
+    outcomes = await uploadSync(device, days, 120_000, "scheduled");
   } catch (error) {
     const note = error instanceof Error ? error.message : String(error);
     console.log(`[fail] ${today}: ${note}`);
@@ -471,25 +475,6 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** Milliseconds until the next slot fire: HH:07 UTC on a slot day. */
-function msUntilNextSlot(now: Date): number {
-  for (let ahead = 0; ahead <= 1; ahead += 1) {
-    for (const hour of SLOTS_UTC) {
-      const fire = new Date(Date.UTC(
-        now.getUTCFullYear(),
-        now.getUTCMonth(),
-        now.getUTCDate() + ahead,
-        hour,
-        SLOT_MINUTE,
-        0,
-        0,
-      ));
-      if (fire.getTime() > now.getTime()) return fire.getTime() - now.getTime();
-    }
-  }
-  return 6 * 3_600_000;
-}
-
 export async function commandDaemon(): Promise<void> {
   const serverUrl = (flag("server")?.trim() || process.env.TBM_SERVER?.trim() || DEFAULT_SERVER_URL).replace(/\/+$/, "");
   const device = await loadOrCreateSyntheticDevice(serverUrl);
@@ -554,9 +539,7 @@ export async function commandDaemon(): Promise<void> {
   let lastDays: SyncDay[] = readSendState().days;
   for (;;) {
     const now = new Date();
-    const minute = now.getUTCMinutes();
-    const inSlot = SLOTS_UTC.includes(now.getUTCHours()) && minute >= SLOT_MINUTE && minute < SLOT_MINUTE + 10;
-    const due = inSlot && state.lastSyncDay !== utcDay(now);
+    const due = inSyncWindow(now) && state.lastSyncDay !== utcDay(now);
 
     if (due) {
       const intensity = override ?? intensityFor(state.ramp, utcDay(now));
@@ -564,6 +547,7 @@ export async function commandDaemon(): Promise<void> {
       const effective = override !== undefined ? { ...state, ramp: [...state.ramp, { startDay: utcDay(now), intensity: override }] } : state;
       try {
         const result = await daemonTick({ device: connected, state: effective, now, noBoard: hasFlag("no-board") });
+        if (result.sent) state.lastSyncDay = effective.lastSyncDay;
         lastDays = result.days;
       } catch (error) {
         console.log(`[fail] ${utcDay(now)}: ${(error as Error).message}`);
@@ -577,9 +561,9 @@ export async function commandDaemon(): Promise<void> {
       await logBoard(connected.serverUrl, connected.handle, state.ramp, lastDays, new Date()).catch(() => {});
     }
 
-    const wait = msUntilNextSlot(new Date());
-    // Sleep to just past the next fire, then re-check; a long sleep lets the
-    // clock drift correction happen at the top of every wake.
-    await sleep(Math.min(wait, 60 * 60_000) + 1_000);
+    const afterTick = new Date();
+    const wait = nextWakeAt(afterTick) - afterTick.getTime();
+    // An hourly wake-up could land inside the next window before its target.
+    await sleep(wait + 1_000);
   }
 }

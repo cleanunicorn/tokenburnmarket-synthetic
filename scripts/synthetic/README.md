@@ -25,8 +25,11 @@ Adding `--run` to the preview command starts the staging daemon and authorizes
 uploads. With `--run --once`, it processes due dates once and exits.
 `--dry-run` always selects the offline preview.
 
-The daemon posts a full daily fixture at 00:07 UTC. It catches up on startup,
-retries failed batches after 15 minutes and exits after the final date.
+The daemon schedules one daily fixture at 00:07 UTC. It catches up on startup
+inside Token Burn Market's 15-minute windows starting at 00:00, 06:00, 12:00
+and 18:00 UTC. Outside a window, or after a failure, it waits until seven
+minutes into the next window. With `--once` it exits instead of waiting.
+The daemon exits after the final date.
 Each date has one row in `staging_costs`. Replaying a date replaces that row.
 Changing the start day does not remove previously posted dates.
 

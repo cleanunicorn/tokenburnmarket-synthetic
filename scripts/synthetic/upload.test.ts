@@ -55,6 +55,16 @@ it("keeps previously uploaded dates out of the new model mix, even after a resta
   expect(new Set(received.map((row) => row.day))).toEqual(new Set(["2026-12-17", "2026-12-18"]));
 });
 
+it("skips a daemon tick at the UTC window cutoff without uploading", async () => {
+  const fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+  const run = state();
+  const result = await daemonTick({ device, state: run, now: new Date("2026-12-21T06:15:00Z") });
+  expect(result.sent).toBe(false);
+  expect(fetchMock).not.toHaveBeenCalled();
+  expect(run.lastSyncDay).toBeNull();
+});
+
 it("rejects an obsolete model before sending any rows", async () => {
   const fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
@@ -77,6 +87,7 @@ it("uploads the full window in ordered, independently signed pages within the by
   const received: SyncDay[] = [];
   const sizes: number[] = [];
   vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+    expect(new Headers(init.headers).get("x-sync-trigger")).toBe("scheduled");
     const body = String(init.body);
     sizes.push(Buffer.byteLength(body));
     const verified = await verifySyncBody(device.publicKey, JSON.parse(body));

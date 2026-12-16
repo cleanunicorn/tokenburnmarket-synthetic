@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
-import { UtcDaySchema } from "@tokenburnmarket/core";
+import { inSyncWindow, nextSyncSlot, UtcDaySchema } from "@tokenburnmarket/core";
 import {
   STAGING_COST_PATH,
   StagingCostsSchema,
@@ -8,6 +8,7 @@ import {
   type StagingDay,
 } from "@tokenburnmarket/core/staging";
 import { shiftDay } from "./generator.ts";
+import { nextWakeAt, SLOT_OFFSET_MS } from "./schedule.ts";
 
 // The approved cost simulation is independent of live device keys, usage and receipts.
 export function stagingPlan(startDay?: string): StagingDay[] {
@@ -50,7 +51,7 @@ async function postCosts(target: ReturnType<typeof destination>, days: StagingDa
   if (result.accepted !== days.length) throw new Error("Incomplete staging acknowledgement");
 }
 
-const scheduledAt = (row: StagingDay) => Date.parse(`${row.day}T00:07:00.000Z`);
+const scheduledAt = (row: StagingDay) => Date.parse(`${row.day}T00:00:00Z`) + SLOT_OFFSET_MS;
 
 export async function commandStaging(args: string[]): Promise<void> {
   const start = args.find((arg) => arg.startsWith("--start-day="));
@@ -73,13 +74,15 @@ export async function commandStaging(args: string[]): Promise<void> {
   let next = 0;
   while (next < days.length) {
     const now = Date.now();
-    const wait = scheduledAt(days[next]!) - now;
-    if (wait > 0) {
+    const due = scheduledAt(days[next]!);
+    if (now < due || !inSyncWindow(new Date(now))) {
+      const wake = now < due ? due : nextWakeAt(new Date(now));
       if (once) {
-        console.log(`Nothing due. Next staging day: ${days[next]!.day} at 00:07 UTC.`);
+        console.log(`Next staging wake-up: ${new Date(wake).toISOString()}`);
         return;
       }
-      await sleep(Math.min(wait, 3_600_000));
+      // Limit long waits for fixtures with a start date far in the future.
+      await sleep(Math.min(wake - now, 24 * 3_600_000));
       continue;
     }
     let end = next + 1;
@@ -90,8 +93,8 @@ export async function commandStaging(args: string[]): Promise<void> {
       next = end;
     } catch (error) {
       if (once) throw error;
-      console.error("Staging upload failed. Retrying in 15 minutes.", (error as Error).message);
-      await sleep(15 * 60_000);
+      console.error("Staging upload failed. Retrying in the next UTC slot.", (error as Error).message);
+      await sleep(nextSyncSlot(new Date(now)).getTime() + SLOT_OFFSET_MS - Date.now());
     }
     if (once) return;
   }

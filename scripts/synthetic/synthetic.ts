@@ -17,16 +17,8 @@
   tokens, prices inside ccusage's own range), and re-derived daily so the feed
   keeps growing on its own.
 
-  `send` is one Sync, the shape a cron entry would take next to the real
-  Collectors. `daemon` is the same Syncs on a loop with a volume ramp and a
-  plausibility check in front of every payload, which is what actually runs:
-
-    ./scripts/synthetic/start-daemon.sh --restart
-
-  A minute into each Sync Slot, like a daemon that started a little after the
-  slot opened. The minute keeps it from lining up exactly with real Collectors
-  on the hour; the data never repeats, because every day is hashed into its
-  own shape.
+  `send` requests a manual Sync. The daemon checks the server's automatic
+  windows seven minutes after each slot opens until one Sync succeeds per UTC day.
 */
 import { createHash } from "node:crypto";
 import {
@@ -158,7 +150,7 @@ async function commandSend(): Promise<void> {
   }
 
   console.log(`Uploading ${days.length} rows, ${days[0]!.day} to ${days.at(-1)!.day}, as @${device.handle}.`);
-  const outcomes = await uploadSync(device, days, 60_000);
+  const outcomes = await uploadSync(device, days, 60_000, "manual");
   writeSendState(utcDay(now), days, saved.skipThrough);
 
   const counts = new Map<string, number>();

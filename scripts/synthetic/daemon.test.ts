@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { nextWakeAt } from "./schedule.ts";
 import { generateSyncDays, shiftDay } from "./generator.ts";
 import {
   checkEnvelope,
   defaultRamp,
+  inSyncSlot,
   forecastLead,
   intensityFor,
   rampComplete,
@@ -87,6 +89,36 @@ describe("checkEnvelope", () => {
     const verdict = checkEnvelope({ ...row, costUsd: row.costUsd * 500 }, NOW);
     expect(verdict.ok).toBe(false);
     expect(verdict.problems.join(" ")).toMatch(/any model's price|quarantined/);
+  });
+});
+
+describe("inSyncSlot", () => {
+  it.each(["00", "06", "12", "18"])("accepts only the first 15 minutes of the %s:00 UTC slot", (hour) => {
+    const start = Date.parse(`2026-12-16T${hour}:00:00Z`);
+    const at = (offsetMs: number) => inSyncSlot(new Date(start + offsetMs));
+    expect(at(-1)).toBe(false);
+    expect(at(0)).toBe(true);
+    expect(at(7 * 60_000 - 1)).toBe(true);
+    expect(at(7 * 60_000)).toBe(true);
+    expect(at(15 * 60_000 - 1)).toBe(true);
+    expect(at(15 * 60_000)).toBe(false);
+  });
+
+  it("uses UTC even when the local date or hour differs", () => {
+    expect(inSyncSlot(new Date("2026-12-15T16:07:00-08:00"))).toBe(true);
+    expect(inSyncSlot(new Date("2026-12-16T06:07:00+01:00"))).toBe(false);
+  });
+});
+
+describe("nextWakeAt", () => {
+  it.each([
+    ["2026-12-16T06:06:59.999Z", "2026-12-16T06:07:00.000Z"],
+    ["2026-12-16T06:07:00.000Z", "2026-12-16T12:07:00.000Z"],
+    ["2026-12-31T23:59:59.999Z", "2027-01-01T00:07:00.000Z"],
+  ])("wakes seven minutes into the next available slot after %s", (now, expected) => {
+    const wake = new Date(nextWakeAt(new Date(now)));
+    expect(wake.toISOString()).toBe(expected);
+    expect(inSyncSlot(wake)).toBe(true);
   });
 });
 

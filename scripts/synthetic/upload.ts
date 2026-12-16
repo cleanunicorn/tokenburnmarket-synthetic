@@ -1,4 +1,4 @@
-import { createSignedSync, MAX_SYNC_DAYS, type SyncDay } from "@tokenburnmarket/core";
+import { createSignedSync, MAX_SYNC_DAYS, SYNC_TRIGGER_HEADER, type SyncDay, type SyncTrigger } from "@tokenburnmarket/core";
 import type { SyntheticDevice } from "./device.ts";
 import { isSyntheticModel } from "./generator.ts";
 
@@ -35,7 +35,12 @@ interface Outcome {
 }
 
 /** Callers only advance the saved window after all pages succeed. */
-export async function uploadSync(device: SyntheticDevice, days: readonly SyncDay[], timeoutMs: number): Promise<Outcome[]> {
+export async function uploadSync(
+  device: SyntheticDevice,
+  days: readonly SyncDay[],
+  timeoutMs: number,
+  trigger: SyncTrigger = "scheduled",
+): Promise<Outcome[]> {
   const pages = pagesFor(days);
   const outcomes: Outcome[] = [];
   for (const [index, page] of pages.entries()) {
@@ -53,7 +58,7 @@ export async function uploadSync(device: SyntheticDevice, days: readonly SyncDay
       headers: {
         "content-type": "application/json",
         authorization: `Bearer ${device.deviceToken}`,
-        "x-sync-trigger": "manual",
+        [SYNC_TRIGGER_HEADER]: trigger,
       },
       body,
       signal: AbortSignal.timeout(timeoutMs),
