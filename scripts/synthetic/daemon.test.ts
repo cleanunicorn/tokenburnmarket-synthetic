@@ -1,62 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { inSyncSlot, nextWakeAt } from "./schedule.ts";
+import type { StagingDay } from "@tokenburnmarket/core/staging";
 import { generateSyncDays, shiftDay } from "./generator.ts";
 import {
   checkEnvelope,
-  defaultRamp,
   forecastLead,
-  intensityFor,
-  rampComplete,
-  windowDays,
+  scheduleCostFor,
+  scheduleRange,
   type BoardRow,
   type DaemonState,
-  type RampStep,
 } from "./daemon.ts";
 
 const DEVICE = "3f9c1b2e-6a44-4c11-9d2f-8ab12e6f0d3c";
 const NOW = new Date("2026-12-15T14:32:00.000Z");
-
-describe("defaultRamp", () => {
-  it("doubles every other day until it reaches the target", () => {
-    const ramp = defaultRamp("2026-12-15", 16);
-    expect(ramp).toEqual([
-      { startDay: "2026-12-15", intensity: 1 },
-      { startDay: "2026-12-17", intensity: 2 },
-      { startDay: "2026-12-19", intensity: 4 },
-      { startDay: "2026-12-21", intensity: 8 },
-      { startDay: "2026-12-23", intensity: 16 },
-    ]);
-  });
-
-  it("stops at the first step that reaches the target", () => {
-    const ramp = defaultRamp("2026-12-15", 3);
-    expect(ramp.at(-1)!.intensity).toBe(4);
-    expect(ramp).toHaveLength(3);
-  });
-
-  it("spaces the steps by the step-days option", () => {
-    const ramp = defaultRamp("2026-12-15", 8, 3);
-    expect(ramp.map((s) => s.startDay)).toEqual(["2026-12-15", "2026-12-18", "2026-12-21", "2026-12-24"]);
-    expect(ramp.map((s) => s.intensity)).toEqual([1, 2, 4, 8]);
-  });
-});
-
-describe("intensityFor", () => {
-  const ramp: RampStep[] = [
-    { startDay: "2026-12-15", intensity: 1 },
-    { startDay: "2026-12-17", intensity: 2 },
-    { startDay: "2026-12-19", intensity: 4 },
-  ];
-
-  it("picks the step in force on a day", () => {
-    expect(intensityFor(ramp, "2026-12-14")).toBe(1);
-    expect(intensityFor(ramp, "2026-12-15")).toBe(1);
-    expect(intensityFor(ramp, "2026-12-16")).toBe(1);
-    expect(intensityFor(ramp, "2026-12-17")).toBe(2);
-    expect(intensityFor(ramp, "2026-12-18")).toBe(2);
-    expect(intensityFor(ramp, "2026-12-30")).toBe(4);
-  });
-});
 
 describe("checkEnvelope", () => {
   const rows = generateSyncDays({ deviceId: DEVICE, now: NOW, days: 7, intensity: 8 });
@@ -122,21 +78,22 @@ describe("nextWakeAt", () => {
   });
 });
 
-describe("rampComplete and windowDays", () => {
-  const ramp = defaultRamp("2026-12-15", 16);
+describe("scheduleCostFor and scheduleRange", () => {
+  const schedule = [
+    { day: "2026-12-17", modelCents: { "claude-opus-5-5": 10_000 } },
+    { day: "2026-12-18", modelCents: { "claude-opus-5-5": 20_000 } },
+    { day: "2026-12-19", modelCents: { "claude-opus-5-5": 30_000 } },
+  ] satisfies StagingDay[];
 
-  it("is not complete on the last step's start day", () => {
-    expect(rampComplete(ramp, new Date("2026-12-23T09:00:00.000Z"))).toBe(false);
-    expect(windowDays(ramp, new Date("2026-12-23T09:00:00.000Z"))).toBe(7);
+  it("finds a day's figure", () => {
+    expect(scheduleCostFor(schedule, "2026-12-18")).toBe(20_000);
+    expect(scheduleCostFor(schedule, "2026-12-16")).toBeNull();
+    expect(scheduleCostFor(schedule, "2026-12-20")).toBeNull();
   });
 
-  it("is complete the day after the last step starts, and widens the window", () => {
-    expect(rampComplete(ramp, new Date("2026-12-24T09:00:00.000Z"))).toBe(true);
-    expect(windowDays(ramp, new Date("2026-12-24T09:00:00.000Z"))).toBe(14);
-  });
-
-  it("stays complete long after", () => {
-    expect(windowDays(ramp, new Date("2027-03-01T00:00:00.000Z"))).toBe(14);
+  it("reports the range", () => {
+    expect(scheduleRange(schedule)).toEqual({ first: "2026-12-17", last: "2026-12-19" });
+    expect(scheduleRange([])).toBeNull();
   });
 });
 
@@ -145,16 +102,14 @@ describe("forecastLead", () => {
     { rank: 1, handle: "gabimoncha", costUsd: 2705 },
     { rank: 9, handle: "cleanunicorn", costUsd: 372 },
   ];
-  const ramp = defaultRamp("2026-12-15", 16);
   const now = new Date("2026-12-15T19:00:00.000Z");
-  // What a real tick carries: a 7-day window at intensity 1. The payload
-  // depends on the day (today is partial), so the test anchors on the function.
+  // What a real tick carries: a 7-day window. The payload depends on the day
+  // (today is partial), so the test anchors on the function.
   const days = generateSyncDays({ deviceId: DEVICE, now, days: 7, intensity: 1 });
   const payload = days.reduce((sum, d) => sum + d.costUsd, 0);
 
   it("projects the lead from the payload the tick actually carries", () => {
-    const forecast = forecastLead(board, "cleanunicorn", ramp, days, now)!;
-    expect(forecast.intensity).toBe(1);
+    const forecast = forecastLead(board, "cleanunicorn", days, now)!;
     expect(forecast.payloadUsd).toBeCloseTo(payload, 6);
     // Gap $2,333 over payload/7 per day, rounded up.
     const expectedDays = Math.ceil(2333 / (payload / 7));
@@ -163,14 +118,13 @@ describe("forecastLead", () => {
   });
 
   it("returns null when we are not on the board", () => {
-    expect(forecastLead(board, "stranger", ramp, days, now)).toBeNull();
+    expect(forecastLead(board, "stranger", days, now)).toBeNull();
   });
 
-  it("projects a later day once the ramp has stepped up", () => {
+  it("projects a later day once the payload grows", () => {
     const later = new Date("2026-12-21T19:00:00.000Z");
     const bigDays = generateSyncDays({ deviceId: DEVICE, now: later, days: 7, intensity: 8 });
-    const forecast = forecastLead(board, "cleanunicorn", ramp, bigDays, later)!;
-    expect(forecast.intensity).toBe(8);
+    const forecast = forecastLead(board, "cleanunicorn", bigDays, later)!;
     const bigPayload = bigDays.reduce((sum, d) => sum + d.costUsd, 0);
     // The x8 window carries about eight times the x1 window, against the
     // same gap: a sooner projection than at x1.
@@ -183,17 +137,17 @@ describe("forecastLead", () => {
 });
 
 describe("daemon state shape", () => {
-  it("round-trips through JSON without losing the ramp", () => {
+  it("round-trips through JSON without losing the schedule", () => {
     const state: DaemonState = {
-      ramp: defaultRamp("2026-12-15", 8),
+      schedule: true,
       lastSyncDay: "2026-12-15",
-      last: { day: "2026-12-15", rows: 36, intensity: 1, at: NOW.toISOString() },
+      last: { day: "2026-12-15", rows: 36, costUsd: 1805, at: NOW.toISOString() },
       jitter: 0.12,
-      history: [{ at: NOW.toISOString(), rows: 36, verified: 36, intensity: 1, ok: true, note: "test" }],
+      history: [{ at: NOW.toISOString(), rows: 36, verified: 36, costUsd: 1805, ok: true, note: "test" }],
     };
     const parsed = JSON.parse(JSON.stringify(state)) as DaemonState;
-    expect(parsed.ramp).toEqual(state.ramp);
+    expect(parsed.schedule).toBe(true);
     expect(parsed.jitter).toBe(0.12);
-    expect(intensityFor(parsed.ramp, "2026-12-21")).toBe(8);
+    expect(parsed.last?.costUsd).toBe(1805);
   });
 });

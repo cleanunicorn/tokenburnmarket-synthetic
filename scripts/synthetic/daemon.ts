@@ -1,43 +1,37 @@
 /*
-  The daemon: keep the Device syncing on the fleet's rhythm and keep the burn
-  climbing toward the top of the board, inside every limit the server can see.
+  The daemon: keep the Device syncing on the fleet's rhythm and post the
+  approved schedule, inside every limit the server can see.
 
   What it does, in order of importance:
 
   1. Checks at 00:07, 06:07, 12:07 and 18:07 UTC until one Sync succeeds
      for the UTC day. A restart inside an open Sync window sends at once.
-  2. Ramps volume on a schedule. A Device that appeared yesterday with a week
-     of history and jumps straight to whale numbers is a story; one whose burn
-     doubles, then doubles again over a few days, is a person who turned up the
-     hours. Each step re-derives the whole history at the new intensity, and
-     the server's supersede rule (a later Sync with more processed tokens
-     replaces the row, ADR 0006) raises the stored days in place. Once the last
-     step is done the Sync window widens from 7 days to 14, so the stored days
-     keep rising instead of rolling off the back of the window.
+  2. Posts the approved cost schedule, one figure per day, from
+     `staging-costs.json`. Each day is scaled to its approved figure and
+     re-derived at every Sync so today grows as the day goes; yesterday is
+     already complete. A day the server has not reached yet is held back,
+     because plausibility refuses a future day and the watermark must not
+     move over it.
   3. Checks every row against the server's own plausibility checks before a
      single byte goes out, with the same code the server runs. A row that is
      not Verified does not get sent. The daemon would rather skip a Sync than
      put a Reported row on the board.
   4. Reads the World board between Syncs and reports the gap to first. It
-     never chases the board automatically: the ramp is a schedule, not a
-     feedback loop, because a burn that tracks the leader hour by hour is its
-     own tell.
+     never chases the board automatically: the schedule is a plan, not a
+     feedback loop.
 
   Run it:
 
-    pnpm --filter @tokenburnmarket/synthetic daemon [--once] [--intensity=X]
-        [--target=X] [--steps=X] [--step-days=X] [--first-day=YYYY-MM-DD]
-        [--jitter=X] [--server=URL] [--no-board]
+    pnpm --filter @tokenburnmarket/synthetic daemon [--once] [--server=URL] [--no-board]
 
   or, in the background, guarded so two of them cannot end up syncing for one
   Device:
 
-    ./scripts/synthetic/start-daemon.sh --restart --jitter=0.12
+    ./scripts/synthetic/start-daemon.sh --restart
 
-  State lives beside the Device identity in `daemon.json`: the ramp schedule,
-  the jitter it is running with, what was last sent, and the last few Sync
-  outcomes. A restart picks the schedule up from there; the flags only change it
-  when they differ from what is stored.
+  State lives beside the Device identity in `daemon.json`: whether the
+  schedule feed is on, the jitter it is running with, what was last sent, and
+  the last few Sync outcomes. A restart picks the schedule up from there.
 */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -46,10 +40,12 @@ import {
   usageDayInputFromSyncDay,
   type SyncDay,
 } from "@tokenburnmarket/core";
+import { stagingTotalCents, type StagingDay } from "@tokenburnmarket/core/staging";
 import { generateSyncDays, shiftDay, utcDay } from "./generator.ts";
-import { inSyncSlot, nextWakeAt } from "./schedule.ts";
+import { inSyncSlot, nextWakeAt, SLOT_OFFSET_MS } from "./schedule.ts";
 import { uploadSync } from "./upload.ts";
 import { readSendState, writeSendState } from "./send-state.ts";
+import { stagingPlan } from "./staging.ts";
 import {
   loadOrCreateSyntheticDevice,
   STATE_DIR,
@@ -67,10 +63,11 @@ const DAEMON_PATH = join(STATE_DIR, "daemon.json");
 
 const DEFAULT_SERVER_URL = "https://tokenburnmarket.vercel.app";
 
-/** Days of complete history each Sync carries while the ramp is running. */
-const RAMP_HISTORY_DAYS = 7;
-/** Days of complete history once a ramp step is done; the board's season is longer. */
-const CRUISE_HISTORY_DAYS = 14;
+/**
+ * Days of complete history each Sync carries. The schedule feed re-derives a
+ * window ending yesterday, so every posted day is complete and none is partial.
+ */
+const HISTORY_DAYS = 7;
 
 /* ------------------------------------------------------------------ */
 /* Plausibility envelope                                               */
@@ -135,78 +132,38 @@ export function checkEnvelope(row: SyncDay, now: Date): EnvelopeVerdict {
 }
 
 /* ------------------------------------------------------------------ */
-/* Ramp schedule                                                       */
+/* The schedule                                                         */
 /* ------------------------------------------------------------------ */
 
-export interface RampStep {
-  /** UTC day the step starts being sent. */
-  startDay: string;
-  intensity: number;
+/** The approved figure for a day, in cents, or null when the schedule has no such day. */
+export function scheduleCostFor(days: readonly StagingDay[], day: string): number | null {
+  const row = days.find((entry) => entry.day === day);
+  return row ? stagingTotalCents(row) : null;
+}
+
+/** The first and last day the schedule covers, or null when it is empty. */
+export function scheduleRange(days: readonly StagingDay[]): { first: string; last: string } | null {
+  if (days.length === 0) return null;
+  return { first: days[0]!.day, last: days.at(-1)!.day };
 }
 
 export interface DaemonState {
-  /** The ramp, oldest first. Each step's intensity applies from its startDay. */
-  ramp: RampStep[];
+  /** When the approved schedule feed is on, `true`. Absent means off. */
+  schedule?: boolean;
   /** How far a day's message sizes swing. Absent means the generator's default. */
   jitter?: number;
   /** Last successful UTC day, retained across restarts. */
   lastSyncDay: string | null;
-  /** What the last Sync sent: rows, day, intensity. */
-  last: { day: string; rows: number; intensity: number; at: string } | null;
+  /** What the last Sync sent: rows, day, cost, at. */
+  last: { day: string; rows: number; costUsd: number; at: string } | null;
   /** Recent Sync outcomes, newest last, for the log. */
-  history: { at: string; rows: number; verified: number; intensity: number; ok: boolean; note: string }[];
-}
-
-/**
- * The default ramp: the Device exists from today, and its burn climbs a step
- * every `stepDays` days until it lands near the top of the board. A step's
- * intensity applies to every day from its start, including the history the
- * Sync re-sends, so the stored days rise in place under the server's supersede
- * rule. A person turning up the hours, not a curve chasing a rival.
- */
-export function defaultRamp(firstDay: string, target: number, stepDays = 2): RampStep[] {
-  const steps: RampStep[] = [];
-  let intensity = 1;
-  let day = firstDay;
-  while (intensity < target) {
-    steps.push({ startDay: day, intensity: round3(intensity) });
-    day = shiftDay(day, stepDays);
-    intensity *= 2;
-  }
-  steps.push({ startDay: day, intensity: round3(intensity) });
-  return steps;
-}
-
-function round3(n: number): number {
-  return Math.round(n * 1000) / 1000;
-}
-
-/** The intensity in force on a given day. */
-export function intensityFor(ramp: readonly RampStep[], day: string): number {
-  let intensity = ramp[0]?.intensity ?? 1;
-  for (const step of ramp) {
-    if (step.startDay <= day) intensity = step.intensity;
-    else break;
-  }
-  return intensity;
-}
-
-/** True when a ramp step has reached the day before its start: the step is over. */
-export function rampComplete(ramp: readonly RampStep[], now: Date): boolean {
-  const last = ramp.at(-1);
-  if (!last) return false;
-  return shiftDay(last.startDay, 1) <= utcDay(now);
-}
-
-/** Days of complete history a tick should carry: the ramp window, then the wider one. */
-export function windowDays(ramp: readonly RampStep[], now: Date): number {
-  return rampComplete(ramp, now) ? CRUISE_HISTORY_DAYS : RAMP_HISTORY_DAYS;
+  history: { at: string; rows: number; verified: number; costUsd: number; ok: boolean; note: string }[];
 }
 
 function readDaemonState(): DaemonState | null {
   try {
     const parsed = JSON.parse(readFileSync(DAEMON_PATH, "utf8")) as DaemonState;
-    if (!Array.isArray(parsed.ramp) || parsed.ramp.length === 0) return null;
+    if (typeof parsed.schedule !== "boolean") return null;
     return parsed;
   } catch {
     return null;
@@ -216,6 +173,11 @@ function readDaemonState(): DaemonState | null {
 function writeDaemonState(state: DaemonState): void {
   mkdirSync(STATE_DIR, { recursive: true, mode: 0o700 });
   writeFileSync(DAEMON_PATH, `${JSON.stringify(state, null, 1)}\n`, { mode: 0o600 });
+}
+
+/** Fresh state for the schedule feed. */
+function freshScheduleState(): DaemonState {
+  return { schedule: true, lastSyncDay: null, last: null, history: [] };
 }
 
 /* ------------------------------------------------------------------ */
@@ -291,11 +253,7 @@ export interface TickOptions {
   device: SyntheticDevice;
   state: DaemonState;
   now: Date;
-  /**
-   * Days of complete history to carry. Default: the ramp window (7) while the
-   * ramp is running, the cruise window (14) after the last step, so the stored
-   * days keep climbing in place instead of rolling off the back.
-   */
+  /** Days of complete history to carry. Default: the schedule window. */
   historyDays?: number;
   /** Skip the board read. */
   noBoard?: boolean;
@@ -306,94 +264,126 @@ export interface TickResult {
   note: string;
   /** The days this tick built, for the board forecast. */
   days: SyncDay[];
+  /** The newest UTC day the tick posted, or null when it posted nothing. */
+  latestDay: string | null;
 }
 
 /**
- * One daemon tick: build the days at the intensity in force, rehearse every
- * row, upload, record. Safe to call from the scheduler or with `--once`.
+ * One daemon tick: build the days the schedule asks for, rehearse every row,
+ * upload, record. Safe to call from the scheduler or with `--once`.
  */
 export async function daemonTick(options: TickOptions): Promise<TickResult> {
   const { device, state, now } = options;
   if (!inSyncSlot(now)) {
     const note = "Outside the automatic UTC sync window.";
     console.log(`[skip] ${now.toISOString()}: ${note}`);
-    return { sent: false, note, days: [] };
+    return { sent: false, note, days: [], latestDay: null };
   }
   const today = utcDay(now);
-  const intensity = intensityFor(state.ramp, today);
-  const historyDays = options.historyDays ?? windowDays(state.ramp, now);
+
+  // A tick before the schedule's first day has nothing to send: every posted
+  // day is a schedule day, and a day the schedule has not reached yet is held
+  // back. This also keeps a restart from re-deriving old days under new model
+  // IDs before the schedule has begun.
+  const range = scheduleRange(stagingPlan());
+  if (range && today < range.first) {
+    const note = `The schedule starts ${range.first}; today is ${today}.`;
+    console.log(`[skip] ${today}: ${note}`);
+    return { sent: false, note, days: [], latestDay: null };
+  }
 
   // The growing days are floored by what this Device already uploaded, which
   // the last tick left in `sent.json`.
   const saved = readSendState();
-  const days = generateSyncDays({
+  const historyDays = options.historyDays ?? HISTORY_DAYS;
+
+  // The schedule is the plan. Only days the server has reached get sent: a
+  // future day is refused by plausibility, and the watermark must not move
+  // over a day that has not begun. Each posted day is scaled to its approved
+  // figure; today is re-derived so it grows as the day goes.
+  const target = new Map<string, number>();
+  for (const entry of stagingPlan()) {
+    // The schedule stores cents; the generator works in dollars.
+    const costUsd = stagingTotalCents(entry) / 100;
+    if (entry.day <= today) target.set(entry.day, costUsd);
+  }
+
+  // The generator scales each day's message count and turn sizes to its
+  // approved figure, receipts included, so a scaled day's stream keeps fitting
+  // its tokens. Only the days the schedule asks for are sent; days outside it
+  // are not part of this feed.
+  const scaled = generateSyncDays({
     deviceId: device.deviceId,
     now,
     days: historyDays,
-    intensity,
     jitter: state.jitter,
     previous: saved.days,
     skipThrough: saved.skipThrough,
+    targetCostPerDay: target,
   });
 
-  if (days.length === 0) {
+  if (scaled.length === 0) {
     const note = `Previous model mix already uploaded through ${saved.skipThrough}. No new days to send.`;
     console.log(`[skip] ${today}: ${note}`);
-    return { sent: false, note, days };
+    return { sent: false, note, days: scaled, latestDay: null };
   }
 
   // Rehearse against the server's own checks. A row that is not Verified, or
   // that brushes a cap, holds the whole Sync back.
-  const bad = days.flatMap((row) => checkEnvelope(row, now).problems);
+  const bad = scaled.flatMap((row) => checkEnvelope(row, now).problems);
   if (bad.length > 0) {
     const note = `envelope check failed on ${bad.length} row(s): ${bad[0]}${bad.length > 1 ? " (+more)" : ""}`;
     console.log(`[skip] ${today}: ${note}`);
-    state.history.push({ at: now.toISOString(), rows: days.length, verified: 0, intensity, ok: false, note });
+    state.history.push({ at: now.toISOString(), rows: scaled.length, verified: 0, costUsd: 0, ok: false, note });
     writeDaemonState(state);
-    return { sent: false, note, days };
+    return { sent: false, note, days: scaled, latestDay: null };
   }
 
   let outcomes;
   try {
-    outcomes = await uploadSync(device, days, 120_000, "scheduled");
+    outcomes = await uploadSync(device, scaled, 120_000, "scheduled");
   } catch (error) {
     const note = error instanceof Error ? error.message : String(error);
     console.log(`[fail] ${today}: ${note}`);
-    state.history.push({ at: now.toISOString(), rows: days.length, verified: 0, intensity, ok: false, note });
+    state.history.push({ at: now.toISOString(), rows: scaled.length, verified: 0, costUsd: 0, ok: false, note });
     writeDaemonState(state);
-    return { sent: false, note, days };
+    return { sent: false, note, days: scaled, latestDay: null };
   }
 
   const verified = outcomes.filter((d) => d.trustLevel === "verified").length;
-  const totalCost = days.reduce((sum, d) => sum + d.costUsd, 0);
-  const note = `${outcomes.length} rows, ${verified} verified, intensity ${intensity}, $${totalCost.toFixed(0)} in payload`;
+  const totalCost = scaled.reduce((sum, d) => sum + d.costUsd, 0);
+  const note = `${outcomes.length} rows, ${verified} verified, $${totalCost.toFixed(0)} in payload`;
   console.log(`[sent] ${today}: ${note}`);
 
-  writeSendState(today, days, saved.skipThrough);
-  state.lastSyncDay = today;
-  state.last = { day: today, rows: days.length, intensity, at: now.toISOString() };
-  state.history.push({ at: now.toISOString(), rows: days.length, verified, intensity, ok: true, note });
+  const latestDay = scaled.reduce((max, row) => (row.day > max ? row.day : max), scaled[0]!.day);
+  writeSendState(today, scaled, saved.skipThrough ?? latestDay);
+  state.lastSyncDay = latestDay;
+  state.last = { day: today, rows: outcomes.length, costUsd: totalCost, at: now.toISOString() };
+  state.history.push({ at: now.toISOString(), rows: outcomes.length, verified, costUsd: totalCost, ok: true, note });
   state.history = state.history.slice(-40);
   writeDaemonState(state);
 
-  return { sent: true, note, days };
+  return { sent: true, note, days: scaled, latestDay };
+}
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
 }
 
 /**
- * Log where the board stands, and when the ramp will likely take the lead. The
- * forecast is arithmetic, not a control loop: the daemon reads the board to
+ * Log where the board stands, and when the schedule will likely take the lead.
+ * The forecast is arithmetic, not a control loop: the daemon reads the board to
  * report on it, never to steer.
  */
 async function logBoard(
   serverUrl: string,
   handle: string,
-  ramp: readonly RampStep[],
   days: readonly SyncDay[],
   now: Date,
 ): Promise<void> {
   const board = await fetchWorldBoard(serverUrl);
   fetchCache.board = board;
-  const forecast = forecastLead(board ?? [], handle, ramp, days, now);
+  const forecast = forecastLead(board ?? [], handle, days, now);
   const me = board?.find((row) => row.handle === handle);
   const first = board?.[0];
   if (me && first) {
@@ -405,7 +395,7 @@ async function logBoard(
     );
     if (forecast) {
       console.log(
-        `[forecast] intensity x${forecast.intensity}, $${forecast.payloadUsd.toFixed(0)} per Sync window; if the leader stands still the lead arrives ~${forecast.leadDay}`,
+        `[forecast] $${forecast.payloadUsd.toFixed(0)} per Sync window; if the leader stands still the lead arrives ~${forecast.leadDay}`,
       );
     }
   } else {
@@ -415,8 +405,7 @@ async function logBoard(
 
 export interface RampForecast {
   board: BoardRow[];
-  intensity: number;
-  /** Cost the next Sync window carries at the current intensity. */
+  /** Cost the next Sync window carries. */
   payloadUsd: number;
   /** When the stored total passes the leader's, if the leader stands still. */
   leadDay: string;
@@ -426,30 +415,27 @@ export interface RampForecast {
 const fetchCache: { board: BoardRow[] | null } = { board: null };
 
 /**
- * Project the ramp against the board. The daemon's stored days rise by roughly
- * the payload the window carries at full intensity; the leader's own burn is
- * unknown, so this assumes the worst case for us and the best case for them:
- * the leader frozen. A day later in reality means they are climbing too.
+ * Project the schedule against the board. The daemon's stored days climb by
+ * the payload the window carries; the leader's own burn is unknown, so this
+ * assumes the worst case for us and the best case for them: the leader frozen.
+ * A day later in reality means they are climbing too.
  */
 export function forecastLead(
   board: BoardRow[],
   handle: string,
-  ramp: readonly RampStep[],
   days: readonly SyncDay[],
   now: Date,
 ): RampForecast | null {
   const me = board.find((row) => row.handle === handle);
   const first = board[0];
   if (!me || !first) return null;
-  const intensity = intensityFor(ramp, utcDay(now));
   const payloadUsd = days.reduce((sum, day) => sum + day.costUsd, 0);
-  // The stored days climb by the payload each Sync re-sends at full intensity;
-  // the leader is assumed frozen, which is the best case for them.
+  // The stored days climb by the payload each Sync re-sends; the leader is
+  // assumed frozen, which is the best case for them.
   const perDay = payloadUsd / 7;
   const daysToLead = perDay > 0 ? Math.ceil((first.costUsd - me.costUsd) / perDay) : Infinity;
   return {
     board,
-    intensity,
     payloadUsd,
     leadDay: shiftDay(utcDay(now), Number.isFinite(daysToLead) ? daysToLead : 999),
   };
@@ -482,53 +468,35 @@ export async function commandDaemon(): Promise<void> {
   }
   const connected: SyntheticDevice = { ...device, serverUrl };
 
-  const today = utcDay(new Date());
   let state = readDaemonState();
   if (!state) {
-    const target = Number(flag("target") ?? 16);
-    const stepDays = Math.max(1, Number(flag("step-days") ?? 2));
-    const steps = Number(flag("steps") ?? 0); // 0 = until target
-    const firstDay = flag("first-day") ?? today;
-    let ramp = defaultRamp(firstDay, target, stepDays);
-    if (steps > 0) ramp = ramp.slice(0, steps);
-    const jitterFlag = flag("jitter");
-    if (jitterFlag !== undefined && !Number.isFinite(Number(jitterFlag))) {
-      throw new Error("--jitter must be a number");
-    }
-    state = {
-      ramp,
-      jitter: jitterFlag === undefined ? undefined : Number(jitterFlag),
-      lastSyncDay: null,
-      last: null,
-      history: [],
-    };
+    state = freshScheduleState();
     writeDaemonState(state);
-    console.log(`Ramp from ${firstDay}: ${ramp.map((s) => `${s.startDay} x${s.intensity}`).join(", ")}`);
+    console.log("Schedule feed from staging-costs.json: one figure per day, no ramp.");
   }
 
-  const override = flag("intensity") ? Number(flag("intensity")) : undefined;
-  if (override !== undefined && !Number.isFinite(override)) throw new Error("--intensity must be a number");
-
-  // A jitter flag on an existing state file rides along like an intensity
-  // override, so a restart can retune the noise without erasing the ramp.
+  // A jitter flag on an existing state file rides along, so a restart can
+  // retune the noise without erasing the schedule.
   if (flag("jitter") !== undefined && state.jitter === undefined) {
     state = { ...state, jitter: Number(flag("jitter")) };
     writeDaemonState(state);
   }
 
+  const schedule = stagingPlan();
+  const range = scheduleRange(schedule);
   console.log(`Daemon for @${connected.handle}, Device ${connected.deviceId}. Slots at :07 UTC, state in ${DAEMON_PATH}`);
-  console.log(`Ramp: ${state.ramp.map((s) => `${s.startDay} x${s.intensity}`).join(", ")}${override !== undefined ? ` (overridden x${override})` : ""}`);
+  console.log(`Schedule: ${range ? `${range.first} to ${range.last}, ${schedule.length} days` : "empty"}, posted to ${serverUrl}`);
   console.log(`Jitter: ${state.jitter === undefined ? "generator default" : `x${1 + state.jitter} to x${1 - state.jitter} by day`}`);
 
   if (hasFlag("once")) {
     const now = new Date();
     const result = await daemonTick({ device: connected, state, now });
     if (!result.sent && result.days.length > 0) process.exitCode = 1;
-    if (!hasFlag("no-board")) await logBoard(connected.serverUrl, connected.handle, state.ramp, result.days, now);
+    if (!hasFlag("no-board")) await logBoard(connected.serverUrl, connected.handle, result.days, now);
     return;
   }
 
-  console.log(`Window: ${windowDays(state.ramp, new Date())} days of history, widening to ${CRUISE_HISTORY_DAYS} once the ramp is done.`);
+  console.log(`Window: ${HISTORY_DAYS} days of history, ending yesterday.`);
 
   // Fire when the wall clock crosses a slot minute, or immediately when the
   // daemon starts inside one and has not sent yet.
@@ -539,23 +507,20 @@ export async function commandDaemon(): Promise<void> {
     const due = inSyncSlot(now) && state.lastSyncDay !== utcDay(now);
 
     if (due) {
-      const intensity = override ?? intensityFor(state.ramp, utcDay(now));
-      // An override rides on a one-day step so the schedule file stays honest.
-      const effective = override !== undefined ? { ...state, ramp: [...state.ramp, { startDay: utcDay(now), intensity: override }] } : state;
       try {
-        const result = await daemonTick({ device: connected, state: effective, now, noBoard: hasFlag("no-board") });
-        if (result.sent) state.lastSyncDay = effective.lastSyncDay;
+        const result = await daemonTick({ device: connected, state, now, noBoard: hasFlag("no-board") });
+        if (result.sent && result.latestDay !== null) state.lastSyncDay = result.latestDay;
         lastDays = result.days;
       } catch (error) {
         console.log(`[fail] ${utcDay(now)}: ${(error as Error).message}`);
-        effective.history.push({ at: new Date().toISOString(), rows: 0, verified: 0, intensity, ok: false, note: (error as Error).message });
-        writeDaemonState(effective);
+        state.history.push({ at: new Date().toISOString(), rows: 0, verified: 0, costUsd: 0, ok: false, note: (error as Error).message });
+        writeDaemonState(state);
       }
     }
 
     if (!hasFlag("no-board") && Date.now() - lastBoardAt >= 6 * 3_600_000) {
       lastBoardAt = Date.now();
-      await logBoard(connected.serverUrl, connected.handle, state.ramp, lastDays, new Date()).catch(() => {});
+      await logBoard(connected.serverUrl, connected.handle, lastDays, new Date()).catch(() => {});
     }
 
     const afterTick = new Date();

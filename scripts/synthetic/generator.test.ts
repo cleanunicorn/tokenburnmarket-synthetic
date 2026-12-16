@@ -122,6 +122,35 @@ describe("generateSyncDays", () => {
     }
   });
 
+  it("scales a day to a fixed cost target and stays plausible", () => {
+    // The schedule posts one figure per day. A target scales the day's turn
+    // sizes so the day costs that much, receipts and all, and the stream keeps
+    // fitting its tokens.
+    const target = 3500;
+    const days = generateSyncDays({ deviceId: DEVICE, now: NOW, days: 7, targetCostUsd: target });
+    const perDay = new Map<string, number>();
+    for (const row of days) perDay.set(row.day, (perDay.get(row.day) ?? 0) + row.costUsd);
+    for (const [day, cost] of perDay) {
+      // Today is partial, so it lands under the target. Other days match the
+      // target within the per-model noise (each model gets at most 2x its share,
+      // and the floor holds, so a full day lands within a few percent).
+      expect(cost).toBeGreaterThan(0);
+      if (day < TODAY) expect(cost).toBeGreaterThan(target * 0.95);
+      if (day < TODAY) expect(cost).toBeLessThan(target * 1.05);
+    }
+    for (const row of days) {
+      expect(SyncDaySchema.safeParse(row).success).toBe(true);
+      expect(row.receipts.length).toBeGreaterThan(0);
+      expect(new Set(row.receipts).size).toBe(row.receipts.length);
+      expect(checkPlausibility(usageDayInputFromSyncDay(row), { now: NOW }).trustLevel).toBe("verified");
+    }
+    // Scaling up is the schedule's job, so a loud day costs more than a quiet one.
+    const loud = generateSyncDays({ deviceId: DEVICE, now: NOW, days: 7, targetCostUsd: 9000 });
+    const loudTotal = loud.reduce((sum, row) => sum + row.costUsd, 0);
+    const quietTotal = days.reduce((sum, row) => sum + row.costUsd, 0);
+    expect(loudTotal).toBeGreaterThan(quietTotal);
+  }, 20000);
+
   it("scales volume with the intensity option and stays plausible at any of them", () => {
     const base = generateSyncDays({ deviceId: DEVICE, now: NOW, days: 7 });
     const loud = generateSyncDays({ deviceId: DEVICE, now: NOW, days: 7, intensity: 8 });

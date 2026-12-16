@@ -22,6 +22,11 @@
   profile; the daemon passes whatever ramp it is on. Receipts always scale with
   messages, so the stream keeps fitting its tokens at any volume.
 
+  A day can also be asked for a fixed cost: `targetCostUsd` scales the day's
+  turn sizes until the day costs that much, and its receipts scale with the
+  messages so the stream keeps fitting its tokens. The daemon's approved
+  schedule uses this to post one figure per day instead of a ramp.
+
   Jitter changes message sizes by day. Replaying a completed day with the
   same settings produces identical rows, even with a saved upload.
 */
@@ -105,6 +110,12 @@ const WEEKDAY_MESSAGES = [1750, 3_200, 3_400, 3_500, 3_400, 3_300, 2_600];
 /** Messages per model row: at least this many, so no model vanishes from a day. */
 const MIN_MESSAGES_PER_MODEL = 3;
 
+/**
+ * Messages per model row: at most this many, so a scaled-up day spreads its
+ * tokens over enough receipts to stay inside the server's per-receipt cap.
+ */
+const MAX_MESSAGES_PER_MODEL = 12_000;
+
 /** A day's messages swing by this lognormal factor around its weekday mean. */
 const DAY_NOISE_MEDIAN = 0.85;
 const DAY_NOISE_SIGMA = 0.28;
@@ -142,6 +153,13 @@ export interface VolumeOptions {
    * `DEFAULT_JITTER`; 0 turns it off and every day reproduces exactly.
    */
   jitter?: number;
+  /**
+   * Ask for this many dollars for the day instead of the profile's volume. The
+   * day's turn sizes scale until the day costs this much, receipts and all, so
+   * the stream keeps fitting its tokens. The schedule posts one figure per day;
+   * the ramp leaves this undefined and lets volume speak.
+   */
+  targetCostUsd?: number;
 }
 
 /** One model's row for one day. */
@@ -269,17 +287,19 @@ function round2(value: number): number {
 }
 
 /**
- * One model's row for one (device, day). Messages are simulated individually:
- * each draws its own input and output around the model's medians, writes its
- * receipts, and the row is the sum. A row of 200 messages reads like a day of
- * real transcripts because it is the sum of 200 plausible messages.
+ * One model's row for one (device, day) at a size multiplier. Messages are
+ * simulated individually: each draws its own input and output around the
+ * model's medians, writes its receipts, and the row is the sum. A row of 200
+ * messages reads like a day of real transcripts because it is the sum of 200
+ * plausible messages.
  */
-function buildRow(
+function buildRowScaled(
   deviceId: string,
   day: string,
   mix: Mix,
   messages: number,
   shape: DayShape,
+  multiplier: number,
 ): GeneratedRow {
   const seed = seed32(`${deviceId}:${day}:${mix.model}`);
   const price = PRICES[mix.model];
@@ -293,9 +313,11 @@ function buildRow(
   let cost = 0;
 
   const turnSize = (index: number) => {
-    // Apply each turn's own variation on top of the day's draw.
-    const size = shape.size * lognormal(seed, index * 16, 1, MESSAGE_JITTER_SIGMA);
-    const floor = Math.max(1, shape.size * FLOOR_RATIO);
+    // Apply each turn's own variation on top of the day's draw. The floor scales
+    // with the multiplier too, so a scaled day keeps its per-turn shape instead
+    // of collapsing every turn onto one floor.
+    const size = shape.size * multiplier * lognormal(seed, index * 16, 1, MESSAGE_JITTER_SIGMA);
+    const floor = Math.max(1, shape.size * multiplier * FLOOR_RATIO);
     return {
       input: Math.max(12, Math.round(Math.max(floor, size) * lognormal(seed, index * 8, mix.medianInput, MESSAGE_NOISE_SIGMA))),
       output: Math.max(20, Math.round(Math.max(floor, size) * lognormal(seed, index * 8 + 1, mix.medianOutput, MESSAGE_NOISE_SIGMA))),
@@ -344,6 +366,35 @@ function buildRow(
   };
 }
 
+function buildRow(
+  deviceId: string,
+  day: string,
+  mix: Mix,
+  messages: number,
+  shape: DayShape,
+): GeneratedRow {
+  return buildRowScaled(deviceId, day, mix, messages, shape, 1);
+}
+
+/**
+ * Rescale a row's tokens so its cost is exactly `costUsd`, to the cent.
+ * Token fields are floored so receipts never claim more tokens than the
+ * stream covers; the cent of difference stays in the cost figure.
+ */
+function scaleRowToCost(row: GeneratedRow, costUsd: number): GeneratedRow {
+  const shrink = costUsd / row.costUsd;
+  const floor = (n: number) => Math.floor(n * shrink);
+  return {
+    ...row,
+    inputTokens: floor(row.inputTokens),
+    cachedInputTokens: floor(row.cachedInputTokens),
+    cacheWriteTokens: floor(row.cacheWriteTokens),
+    outputTokens: floor(row.outputTokens),
+    reasoningTokens: floor(row.reasoningTokens),
+    costUsd: round2(costUsd),
+  };
+}
+
 /**
  * Every row for one UTC day: one per model in the mix. Rows come back in the
  * order the Collector sorts them (provider, then model), so a dry run reads
@@ -354,6 +405,8 @@ export function generateDays(
   days: readonly string[],
   now: Date,
   volume: VolumeOptions = {},
+  /** Per-day cost figures in USD; a day missing from the map keeps the profile's volume. */
+  targetCostPerDay?: ReadonlyMap<string, number>,
 ): GeneratedRow[] {
   const rows: GeneratedRow[] = [];
   for (const day of days) {
@@ -363,11 +416,47 @@ export function generateDays(
     // weekday number honest rather than the shares.
     const total = counts.reduce((sum, n) => sum + n, 0);
     const scale = total > shape.messages ? shape.messages / total : 1;
+    let messageCountScale = 1;
+
+    // A fixed-cost day splits its cost scale between the number of messages and
+    // the size of each turn: cost is linear in both, so multiplying them hits
+    // the target. The message count grows first, and receipts grow with it, so
+    // the stream keeps covering its tokens at any scale; only the size factor
+    // is left to absorb the rest, which keeps it near 1 instead of inflating
+    // every turn past the per-receipt cap.
+    let sizeMultiplier = 1;
+    const targetCostUsd = targetCostPerDay?.get(day) ?? volume.targetCostUsd;
+    const baselineRows = MIX.map((mix, i) => buildRowScaled(deviceId, day, mix, counts[i]!, shape, 1));
+    const baseline = baselineRows.reduce((sum, row) => sum + row.costUsd, 0);
+    if (targetCostUsd !== undefined && targetCostUsd > 0) {
+      if (baseline > 0) {
+        const factor = Math.max(0.01, Math.min(50_000, targetCostUsd / baseline));
+        // Messages carry at most MAX_MESSAGES_PER_MODEL turns of growth; the
+        // floor keeps a day that shrinks below the profile from vanishing.
+        const messageFactor = Math.max(0.05, Math.min(MAX_MESSAGES_PER_MODEL, factor));
+        sizeMultiplier = factor / messageFactor;
+        messageCountScale = messageFactor;
+      }
+    }
+
+    // With a fixed-cost day the target is exact: each model gets its share of
+    // the figure, so the day lands at the approved number to the cent instead
+    // of within a few percent. The per-model noise would otherwise skew the
+    // shares, so the shares are solved from the baseline costs, not assumed.
+    const shares = new Map<string, number>();
+    if (targetCostUsd !== undefined && targetCostUsd > 0 && baseline > 0) {
+      for (let i = 0; i < MIX.length; i += 1) {
+        shares.set(MIX[i]!.model, (baselineRows[i]!.costUsd / baseline) * targetCostUsd);
+      }
+    }
 
     for (let i = 0; i < MIX.length; i += 1) {
       const mix = MIX[i]!;
-      const messages = Math.max(MIN_MESSAGES_PER_MODEL, Math.round(counts[i]! * scale));
-      rows.push(buildRow(deviceId, day, mix, messages, shape));
+      const messages = Math.max(MIN_MESSAGES_PER_MODEL, Math.round(counts[i]! * scale * messageCountScale));
+      const row = buildRowScaled(deviceId, day, mix, messages, shape, sizeMultiplier);
+      const share = shares.get(mix.model);
+      const scaledRow = share !== undefined ? scaleRowToCost(row, share) : row;
+      rows.push(scaledRow);
     }
   }
   return rows.sort(
@@ -408,6 +497,12 @@ export interface GenerateOptions extends VolumeOptions {
   previous?: readonly SyncDay[];
   /** Exclude days already uploaded with an earlier set of model IDs. */
   skipThrough?: string;
+  /**
+   * Per-day cost figures, in USD. A day listed here is scaled to its figure by
+   * the generator; a day left out keeps the profile's own volume. Days outside
+   * the map are generated but left for the caller to filter.
+   */
+  targetCostPerDay?: ReadonlyMap<string, number>;
 }
 
 /**
@@ -424,6 +519,8 @@ export function generateSyncDays(options: GenerateOptions): SyncDay[] {
     intensity: options.intensity,
     messagesPerDay: options.messagesPerDay,
     jitter: options.jitter,
+    // A single figure applies to every day; the map overrides it per day.
+    targetCostUsd: options.targetCostUsd,
   };
 
   // Generate independently of saved state. Feeding rounded costs or summed
@@ -436,8 +533,29 @@ export function generateSyncDays(options: GenerateOptions): SyncDay[] {
     if (!options.skipThrough || day > options.skipThrough) dates.push(day);
   }
 
-  return generateDays(options.deviceId, dates, now, volume).map((row) => {
+  // Each day keeps its own figure: the generator scales that day's message
+  // count and turn sizes to it, so receipts keep fitting the tokens. The merge
+  // with a previous reading can only raise a row, so the figure is applied
+  // after it: a day lands at or under its approved cost, never over.
+  const targetOf = options.targetCostPerDay ?? undefined;
+  const generated = generateDays(options.deviceId, dates, now, volume, targetOf);
+  return generated.map((row) => {
     const earlier = sent.get(key(row));
-    return earlier ? mergeRow(earlier, row) : row;
+    const merged = earlier ? mergeRow(earlier, row) : row;
+    const target = targetOf?.get(row.day) ?? volume.targetCostUsd;
+    if (target !== undefined && merged.costUsd > target) {
+      const shrink = target / merged.costUsd;
+      const floor = (n: number) => Math.floor(n * shrink);
+      return {
+        ...merged,
+        inputTokens: floor(merged.inputTokens),
+        cachedInputTokens: floor(merged.cachedInputTokens),
+        cacheWriteTokens: floor(merged.cacheWriteTokens),
+        outputTokens: floor(merged.outputTokens),
+        reasoningTokens: floor(merged.reasoningTokens),
+        costUsd: target,
+      };
+    }
+    return merged;
   });
 }
