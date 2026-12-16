@@ -242,11 +242,15 @@ async function commandConnect(): Promise<void> {
     await sleep(2_000);
     const response = await fetch(pollUrl, { headers: { accept: "application/json" } }).catch(() => null);
     if (!response?.ok) continue;
+    // Mirrors `PollResponse` in packages/cli/src/connect.ts, the other end of
+    // the same poll.
     const result = (await response.json()) as
-      | { status: "pending" | "expired" }
+      | { status: "pending" }
+      | { status: "expired" }
       | { status: "approved"; deviceId: string; deviceToken: string; handle: string };
     if (result.status === "pending") continue;
     if (result.status === "expired") throw new Error("That code ran out. Run connect again.");
+    if (result.status !== "approved") continue;
 
     saveSyntheticDevice({
       ...device,

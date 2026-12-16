@@ -9,6 +9,7 @@
   },
   "scripts": {
     "generate": "node --import ./resolve-hooks.mjs ./synthetic.ts generate",
+    "check": "tsc --noEmit",
     "daemon": "node --import ./resolve-hooks.mjs ./synthetic.ts daemon",
     "start-daemon": "./start-daemon.sh",
     "send": "node --import ./resolve-hooks.mjs ./synthetic.ts send",

@@ -154,7 +154,6 @@ describe("daemon state shape", () => {
   it("round-trips through JSON without losing the ramp", () => {
     const state: DaemonState = {
       ramp: defaultRamp("2026-12-15", 8),
-      sent: [],
       lastSyncDay: "2026-12-15",
       last: { day: "2026-12-15", rows: 36, intensity: 1, at: NOW.toISOString() },
       jitter: 0.12,

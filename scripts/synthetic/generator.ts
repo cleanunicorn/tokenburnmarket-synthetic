@@ -370,7 +370,7 @@ export function generateDays(
 ): GeneratedRow[] {
   const rows: GeneratedRow[] = [];
   for (const day of days) {
-    const shape = shapeOfDay(deviceId, day, now, volume, floor ?? 0);
+    const shape = shapeOfDay(deviceId, day, now, volume, floor);
     const counts = MIX.map((mix) => Math.max(MIN_MESSAGES_PER_MODEL, Math.round(shape.messages * mix.share)));
     // Rounding can push a day past its shape by a few messages; keep the
     // weekday number honest rather than the shares.

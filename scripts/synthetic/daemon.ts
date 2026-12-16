@@ -59,6 +59,12 @@ import {
   type SyntheticDevice,
 } from "./device.ts";
 
+/*
+  What was last sent is not part of this state. It lives in `sent.json` beside
+  this file: a tick reads it from there to floor the growing days, and writes it
+  back there after a Sync.
+*/
+
 const DAEMON_PATH = join(STATE_DIR, "daemon.json");
 
 const DEFAULT_SERVER_URL = "https://tokenburnmarket.vercel.app";
@@ -149,8 +155,6 @@ export interface DaemonState {
   ramp: RampStep[];
   /** How far a day's message sizes swing. Absent means the generator's default. */
   jitter?: number;
-  /** Rows last sent, for the growing-day merge. */
-  sent: SyncDay[];
   /** Day the last Sync ran, so a restart in the same slot does not double-fire. */
   lastSyncDay: string | null;
   /** What the last Sync sent: rows, day, intensity. */
@@ -320,13 +324,15 @@ export async function daemonTick(options: TickOptions): Promise<TickResult> {
   const intensity = intensityFor(state.ramp, today);
   const historyDays = options.historyDays ?? windowDays(state.ramp, now);
 
+  // The growing days are floored by what this Device already uploaded, which
+  // the last tick left in `sent.json`.
   const days = generateSyncDays({
     deviceId: device.deviceId,
     now,
     days: historyDays,
     intensity,
     jitter: state.jitter,
-    previous: state.sent,
+    previous: readSendState(),
   });
 
   // Rehearse against the server's own checks. A row that is not Verified, or
@@ -372,7 +378,6 @@ export async function daemonTick(options: TickOptions): Promise<TickResult> {
   const note = `${result.days?.length ?? "?"} rows, ${verified} verified, intensity ${intensity}, $${totalCost.toFixed(0)} in payload`;
   console.log(`[sent] ${today}: ${note}`);
 
-  state.sent = days;
   state.lastSyncDay = today;
   state.last = { day: today, rows: days.length, intensity, at: now.toISOString() };
   state.history.push({ at: now.toISOString(), rows: days.length, verified, intensity, ok: true, note });
@@ -521,7 +526,6 @@ export async function commandDaemon(): Promise<void> {
     state = {
       ramp,
       jitter: jitterFlag === undefined ? undefined : Number(jitterFlag),
-      sent: readSendState(),
       lastSyncDay: null,
       last: null,
       history: [],
@@ -557,7 +561,7 @@ export async function commandDaemon(): Promise<void> {
   // Fire when the wall clock crosses a slot minute, or immediately when the
   // daemon starts inside one and has not sent yet.
   let lastBoardAt = 0;
-  let lastDays: SyncDay[] = state.sent;
+  let lastDays: SyncDay[] = readSendState();
   for (;;) {
     const now = new Date();
     const minute = now.getUTCMinutes();
