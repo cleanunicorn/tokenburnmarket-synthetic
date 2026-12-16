@@ -111,7 +111,7 @@ describe("generateSyncDays", () => {
     // made entirely of Fable 5.2 or Astra at these medians would cost around
     // $600, so anything past that is a whale. The floor sits under the mix as
     // it stands, with room for a quieter weekday draw, because a heavy user
-    // still has a life on a Sunday.
+    // still has a life on a Sunday. The ceiling is a ceiling, not a target.
     expect(cost).toBeGreaterThan(50);
     expect(cost).toBeLessThan(600);
     expect(tokens).toBeGreaterThan(2_000_000);

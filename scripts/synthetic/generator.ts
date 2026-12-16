@@ -4,11 +4,11 @@
 
   Everything a day contains falls out of a hash of its identity, so the same
   Device asking twice for the same day builds the same rows, and the next day's
-  numbers grow the way a real stretch of work grows: weekdays denser than
-  weekends, Monday catching up on what the weekend left, a rare deep-work day,
-  a rare quiet one. `send` re-derives today and yesterday on every run, and
-  merges what it finds into the rows already sent for those days, so a day
-  uploaded at 06:00 and again at 12:00 only ever grows, the way a real day does.
+  numbers grow the way a real stretch of work grows: Sunday quieter than a
+  weekday, Saturday catching up, a rare deep-work day, a rare quiet one. `send`
+  re-derives today and yesterday on every run, and merges what it finds into
+  the rows already sent for those days, so a day uploaded at 06:00 and again at
+  12:00 only ever grows, the way a real day does.
 
   Costs use the per-million prices each vendor publishes on its own pricing
   page, so cost is in the range the Collector would have estimated.
@@ -97,10 +97,10 @@ export function isSyntheticModel(model: string): boolean {
 
 /*
   Daily message volume by UTC weekday (0 is Sunday), the heavy-user profile.
-  A heavy user still has a life: weekends run about a half, Monday catches up
-  on the weekend. Volume options scale these.
+  A heavy user still has a life: Sunday runs about a half of a weekday,
+  Saturday catches up on what the weekend left. Volume options scale these.
 */
-const WEEKDAY_MESSAGES = [750, 3_200, 3_400, 3_500, 3_400, 3_300, 1_600];
+const WEEKDAY_MESSAGES = [1750, 3_200, 3_400, 3_500, 3_400, 3_300, 2_600];
 
 /** Messages per model row: at least this many, so no model vanishes from a day. */
 const MIN_MESSAGES_PER_MODEL = 3;

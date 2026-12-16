@@ -5,7 +5,7 @@
   What it does, in order of importance:
 
   1. Checks at 00:07, 06:07, 12:07 and 18:07 UTC until one Sync succeeds
-     for the UTC day. Restarts use the server's automatic Sync windows.
+     for the UTC day. A restart inside an open Sync window sends at once.
   2. Ramps volume on a schedule. A Device that appeared yesterday with a week
      of history and jumps straight to whale numbers is a story; one whose burn
      doubles, then doubles again over a few days, is a person who turned up the
@@ -43,12 +43,11 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   checkPlausibility,
-  inSyncWindow,
   usageDayInputFromSyncDay,
   type SyncDay,
 } from "@tokenburnmarket/core";
 import { generateSyncDays, shiftDay, utcDay } from "./generator.ts";
-import { nextWakeAt } from "./schedule.ts";
+import { inSyncSlot, nextWakeAt } from "./schedule.ts";
 import { uploadSync } from "./upload.ts";
 import { readSendState, writeSendState } from "./send-state.ts";
 import {
@@ -67,8 +66,6 @@ import {
 const DAEMON_PATH = join(STATE_DIR, "daemon.json");
 
 const DEFAULT_SERVER_URL = "https://tokenburnmarket.vercel.app";
-
-export { inSyncWindow as inSyncSlot };
 
 /** Days of complete history each Sync carries while the ramp is running. */
 const RAMP_HISTORY_DAYS = 7;
@@ -317,7 +314,7 @@ export interface TickResult {
  */
 export async function daemonTick(options: TickOptions): Promise<TickResult> {
   const { device, state, now } = options;
-  if (!inSyncWindow(now)) {
+  if (!inSyncSlot(now)) {
     const note = "Outside the automatic UTC sync window.";
     console.log(`[skip] ${now.toISOString()}: ${note}`);
     return { sent: false, note, days: [] };
@@ -539,7 +536,7 @@ export async function commandDaemon(): Promise<void> {
   let lastDays: SyncDay[] = readSendState().days;
   for (;;) {
     const now = new Date();
-    const due = inSyncWindow(now) && state.lastSyncDay !== utcDay(now);
+    const due = inSyncSlot(now) && state.lastSyncDay !== utcDay(now);
 
     if (due) {
       const intensity = override ?? intensityFor(state.ramp, utcDay(now));

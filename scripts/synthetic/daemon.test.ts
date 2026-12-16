@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { nextWakeAt } from "./schedule.ts";
+import { inSyncSlot, nextWakeAt } from "./schedule.ts";
 import { generateSyncDays, shiftDay } from "./generator.ts";
 import {
   checkEnvelope,
   defaultRamp,
-  inSyncSlot,
   forecastLead,
   intensityFor,
   rampComplete,
@@ -93,12 +92,13 @@ describe("checkEnvelope", () => {
 });
 
 describe("inSyncSlot", () => {
-  it.each(["00", "06", "12", "18"])("accepts only the first 15 minutes of the %s:00 UTC slot", (hour) => {
+  it.each(["00", "06", "12", "18"])("accepts only the daemon's part of the %s:00 UTC slot", (hour) => {
     const start = Date.parse(`2026-12-16T${hour}:00:00Z`);
     const at = (offsetMs: number) => inSyncSlot(new Date(start + offsetMs));
+    // The server's window opens on the hour; the daemon waits seven minutes in.
     expect(at(-1)).toBe(false);
-    expect(at(0)).toBe(true);
-    expect(at(7 * 60_000 - 1)).toBe(true);
+    expect(at(0)).toBe(false);
+    expect(at(7 * 60_000 - 1)).toBe(false);
     expect(at(7 * 60_000)).toBe(true);
     expect(at(15 * 60_000 - 1)).toBe(true);
     expect(at(15 * 60_000)).toBe(false);

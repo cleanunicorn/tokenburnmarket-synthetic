@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
-import { inSyncWindow, nextSyncSlot, UtcDaySchema } from "@tokenburnmarket/core";
+import { nextSyncSlot, UtcDaySchema } from "@tokenburnmarket/core";
 import {
   STAGING_COST_PATH,
   StagingCostsSchema,
@@ -8,7 +8,7 @@ import {
   type StagingDay,
 } from "@tokenburnmarket/core/staging";
 import { shiftDay } from "./generator.ts";
-import { nextWakeAt, SLOT_OFFSET_MS } from "./schedule.ts";
+import { inSyncSlot, nextWakeAt, SLOT_OFFSET_MS } from "./schedule.ts";
 
 // The approved cost simulation is independent of live device keys, usage and receipts.
 export function stagingPlan(startDay?: string): StagingDay[] {
@@ -75,7 +75,7 @@ export async function commandStaging(args: string[]): Promise<void> {
   while (next < days.length) {
     const now = Date.now();
     const due = scheduledAt(days[next]!);
-    if (now < due || !inSyncWindow(new Date(now))) {
+    if (now < due || !inSyncSlot(new Date(now))) {
       const wake = now < due ? due : nextWakeAt(new Date(now));
       if (once) {
         console.log(`Next staging wake-up: ${new Date(wake).toISOString()}`);
