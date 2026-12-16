@@ -44,16 +44,14 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   checkPlausibility,
-  createSignedSync,
   usageDayInputFromSyncDay,
   type SyncDay,
-  type SyncPayload,
 } from "@tokenburnmarket/core";
 import { generateSyncDays, shiftDay, utcDay } from "./generator.ts";
+import { uploadSync } from "./upload.ts";
 import { readSendState, writeSendState } from "./send-state.ts";
 import {
   loadOrCreateSyntheticDevice,
-  saveSyntheticDevice,
   STATE_DIR,
   STATE_PATH,
   type SyntheticDevice,
@@ -346,36 +344,20 @@ export async function daemonTick(options: TickOptions): Promise<TickResult> {
     return { sent: false, note, days };
   }
 
-  const payload: SyncPayload = {
-    version: 1,
-    deviceId: device.deviceId,
-    sentAt: now.toISOString(),
-    days,
-  };
-  const signed = await createSignedSync(device.privateKey, payload);
-  const response = await fetch(`${device.serverUrl}/api/sync`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      authorization: `Bearer ${device.deviceToken}`,
-      "x-sync-trigger": "manual",
-    },
-    body: JSON.stringify(signed),
-    signal: AbortSignal.timeout(120_000),
-  });
-  const text = await response.text().catch(() => "");
-  if (!response.ok) {
-    const note = `/api/sync answered ${response.status}: ${text.slice(0, 200)}`;
+  let outcomes;
+  try {
+    outcomes = await uploadSync(device, days, 120_000);
+  } catch (error) {
+    const note = error instanceof Error ? error.message : String(error);
     console.log(`[fail] ${today}: ${note}`);
     state.history.push({ at: now.toISOString(), rows: days.length, verified: 0, intensity, ok: false, note });
     writeDaemonState(state);
     return { sent: false, note, days };
   }
 
-  const result = JSON.parse(text) as { days?: { day: string; trustLevel: string }[] };
-  const verified = (result.days ?? []).filter((d) => d.trustLevel === "verified").length;
+  const verified = outcomes.filter((d) => d.trustLevel === "verified").length;
   const totalCost = days.reduce((sum, d) => sum + d.costUsd, 0);
-  const note = `${result.days?.length ?? "?"} rows, ${verified} verified, intensity ${intensity}, $${totalCost.toFixed(0)} in payload`;
+  const note = `${outcomes.length} rows, ${verified} verified, intensity ${intensity}, $${totalCost.toFixed(0)} in payload`;
   console.log(`[sent] ${today}: ${note}`);
 
   state.lastSyncDay = today;

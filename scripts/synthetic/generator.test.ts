@@ -72,37 +72,26 @@ describe("generateSyncDays", () => {
     }
   });
 
-  it("merges a previous upload so a re-sync only grows", () => {
+  it("replays saved rows exactly and only advances today as time passes", () => {
     const previous = generateSyncDays({ deviceId: DEVICE, now: NOW, days: 7 });
-    // A later run at the same hour, told about the earlier one: nothing falls.
     const again = generateSyncDays({ deviceId: DEVICE, now: NOW, days: 7, previous });
-    const key = (row: SyncDay) => `${row.day} ${row.model}`;
-    const sent = new Map(previous.map((row) => [key(row), row]));
-    expect(again.map(key).sort()).toEqual(previous.map(key).sort());
-    for (const row of again) {
-      const was = sent.get(key(row))!;
-      expect(row.costUsd).toBeGreaterThanOrEqual(was.costUsd);
-      expect(row.outputTokens).toBeGreaterThanOrEqual(was.outputTokens);
-      expect(row.inputTokens).toBeGreaterThanOrEqual(was.inputTokens);
-      expect(row.receipts.length).toBeGreaterThanOrEqual(was.receipts.length);
-      for (const receipt of was.receipts) expect(row.receipts).toContain(receipt);
-    }
+    expect(again.map((row) => row.receipts.length)).toEqual(previous.map((row) => row.receipts.length));
+    expect(again).toEqual(previous);
+    const later = generateSyncDays({ deviceId: DEVICE, now: new Date("2026-12-15T20:00:00Z"), previous: again });
+    const completed = (row: SyncDay) => row.day < TODAY;
+    expect(later.filter(completed)).toEqual(previous.filter(completed));
+    expect(later.at(-1)!.receipts.length).toBeGreaterThan(previous.at(-1)!.receipts.length);
+  });
 
-    // A bigger previous reading survives the merge instead of being replaced.
+  it("preserves a larger previous reading without fabricating catch-up messages", () => {
+    const previous = generateSyncDays({ deviceId: DEVICE, now: NOW, days: 7 });
     const inflated: SyncDay[] = previous.map((row) =>
       row.day === TODAY && row.model === "claude-opus-5-5"
         ? { ...row, costUsd: row.costUsd * 3, outputTokens: row.outputTokens * 3 }
         : row,
     );
     const merged = generateSyncDays({ deviceId: DEVICE, now: NOW, days: 7, previous: inflated });
-    const row = merged.find((r) => r.day === TODAY && r.model === "claude-opus-5-5")!;
-    // The catch-up turns land on top of the draw, so the row is at least what
-    // was claimed. It is not pinned to the claim: a row that grew on its own
-    // keeps its own growth, which is the only way a growing day grows.
-    expect(row.costUsd).toBeGreaterThanOrEqual(inflated.find((r) => r.day === TODAY && r.model === "claude-opus-5-5")!.costUsd);
-    expect(row.outputTokens).toBeGreaterThanOrEqual(
-      inflated.find((r) => r.day === TODAY && r.model === "claude-opus-5-5")!.outputTokens,
-    );
+    expect(merged).toEqual(inflated);
   });
 
   it("looks like a heavy user, not a whale or a ghost", () => {

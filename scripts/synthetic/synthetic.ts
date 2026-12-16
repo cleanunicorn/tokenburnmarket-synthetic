@@ -30,12 +30,11 @@
 import { createHash } from "node:crypto";
 import {
   checkPlausibility,
-  createSignedSync,
   usageDayInputFromSyncDay,
-  type SyncPayload,
 } from "@tokenburnmarket/core";
 import { generateSyncDays, utcDay, type VolumeOptions } from "./generator.ts";
 import { commandDaemon } from "./daemon.ts";
+import { uploadSync } from "./upload.ts";
 import { readSendState, writeSendState } from "./send-state.ts";
 import {
   loadOrCreateSyntheticDevice,
@@ -123,34 +122,6 @@ function commandGenerate(): void {
 /* send                                                                */
 /* ------------------------------------------------------------------ */
 
-async function uploadSync(device: SyntheticDevice, payload: SyncPayload): Promise<void> {
-  const signed = await createSignedSync(device.privateKey, payload);
-  const response = await fetch(`${device.serverUrl}/api/sync`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      authorization: `Bearer ${device.deviceToken}`,
-      // A person asked for this one, so it is not held to a Sync Slot.
-      "x-sync-trigger": "manual",
-    },
-    body: JSON.stringify(signed),
-    signal: AbortSignal.timeout(60_000),
-  });
-
-  const text = await response.text().catch(() => "");
-  if (!response.ok) {
-    throw new Error(`/api/sync answered ${response.status}. ${text.slice(0, 300)}`);
-  }
-
-  const result = JSON.parse(text) as { days?: { day: string; trustLevel: string }[] };
-  const counts = new Map<string, number>();
-  for (const day of result.days ?? []) {
-    counts.set(day.trustLevel, (counts.get(day.trustLevel) ?? 0) + 1);
-  }
-  const trust = [...counts].map(([level, n]) => `${n} ${level}`).join(", ") || "no rows";
-  console.log(`sync accepted: ${result.days?.length ?? "?"} rows, ${trust}`);
-}
-
 async function commandSend(): Promise<void> {
   const serverUrl = usage(flag("server"), process.env.TBM_SERVER, DEFAULT_SERVER_URL);
   const stored = await loadOrCreateSyntheticDevice(serverUrl);
@@ -179,17 +150,16 @@ async function commandSend(): Promise<void> {
     return;
   }
 
-  // One payload of eight days is well under the transport cap the Collector
-  // pages against, so no paging here.
-  const payload: SyncPayload = {
-    version: 1,
-    deviceId: device.deviceId,
-    sentAt: now.toISOString(),
-    days,
-  };
   console.log(`Uploading ${days.length} rows, ${days[0]!.day} to ${days.at(-1)!.day}, as @${device.handle}.`);
-  await uploadSync(device, payload);
+  const outcomes = await uploadSync(device, days, 60_000);
   writeSendState(utcDay(now), days);
+
+  const counts = new Map<string, number>();
+  for (const day of outcomes) {
+    counts.set(day.trustLevel, (counts.get(day.trustLevel) ?? 0) + 1);
+  }
+  const trust = [...counts].map(([level, n]) => `${n} ${level}`).join(", ") || "no rows";
+  console.log(`sync accepted: ${outcomes.length} rows, ${trust}`);
 }
 
 /* ------------------------------------------------------------------ */

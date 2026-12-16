@@ -22,11 +22,8 @@
   profile; the daemon passes whatever ramp it is on. Receipts always scale with
   messages, so the stream keeps fitting its tokens at any volume.
 
-  On top of the day noise there is `jitter`: a per-day draw on how big a day's
-  turns are. Two days with the same message count then read differently, and a
-  day re-synced at 06:00, 12:00 and 18:00 no longer hands back the same total
-  three times. Jitter is still deterministic, and it is measured against the
-  floor of what the Device already sent, so it never talks a day back down.
+  Jitter changes message sizes by day. Replaying a completed day with the
+  same settings produces identical rows, even with a saved upload.
 */
 import { createHash } from "node:crypto";
 import type { SyncDay } from "@tokenburnmarket/core";
@@ -112,18 +109,11 @@ const DAY_NOISE_SIGMA = 0.28;
  * How far a day's *message sizes* swing, as a fraction. Jitter is separate
  * from `DAY_NOISE_*`: the day noise decides how many turns a day took, jitter
  * decides how big each turn was. Two days with the same message count then
- * still read differently, and re-syncing one day six times a day no longer
- * hands back the same total to the cent.
+ * still read differently. Each day keeps the same draw across retries.
  */
 const DEFAULT_JITTER = 0.12;
 
-/**
- * A day is only ever raised, never lowered, because a Sync folds what it sends
- * into what the Device already sent for that day. Jitter alone would break
- * that: a day generated with an unlucky draw would send less than an earlier
- * draw already sent. The floor is what was sent before, so the merge keeps
- * every figure it was given.
- */
+/** Lower bound on a turn's size relative to the day's jitter draw. */
 export const FLOOR_RATIO = 0.72;
 
 /** A message's input and output swing by this lognormal factor around the median. */
@@ -223,14 +213,6 @@ interface DayShape {
   fraction: number;
 }
 
-/** What the Device already sent for one day, so a re-derivation can be floored. */
-export interface DayFloor {
-  /** Messages already sent for the day. */
-  messages: number;
-  /** Cost per model row, for the rows that are still growing. */
-  byModel: ReadonlyMap<string, number>;
-}
-
 /**
  * A day's volume, from its identity and the volume options alone. Past days are
  * complete; today is partial, and how partial depends on the hour the Sync
@@ -241,7 +223,6 @@ function shapeOfDay(
   day: string,
   now: Date,
   volume: VolumeOptions,
-  floor?: DayFloor,
 ): DayShape {
   const today = utcDay(now);
   const intensity = volume.intensity ?? 1;
@@ -253,16 +234,11 @@ function shapeOfDay(
   const spike = rare > 0.96 ? 1.9 : rare < 0.04 ? 0.55 : 1;
 
   const fraction = day < today ? 1 : Math.min(1, Math.max(0.08, now.getUTCHours() / 24 + 0.05));
-  const shape = {
+  return {
     messages: Math.round(base * noise * spike * fraction),
     size: jitterFactor(deviceId, day, volume.jitter ?? DEFAULT_JITTER),
     fraction,
   };
-  // A day already sent is a floor, not a suggestion. The message count is the
-  // one that can move on a growing day, and it is floored at what the Device
-  // already claimed; the size draw is floored per row in `buildRow`, where the
-  // figure that would have been sent is known.
-  return floor ? { ...shape, messages: Math.max(shape.messages, floor.messages) } : shape;
 }
 
 /**
@@ -300,7 +276,6 @@ function buildRow(
   mix: Mix,
   messages: number,
   shape: DayShape,
-  floorCost: number,
 ): GeneratedRow {
   const seed = seed32(`${deviceId}:${day}:${mix.model}`);
   const price = PRICES[mix.model];
@@ -314,11 +289,7 @@ function buildRow(
   let cost = 0;
 
   const turnSize = (index: number) => {
-    // The day's draw times a per-turn draw, so two turns in one session differ
-    // the way real turns do and a day is not its own median repeated. A day
-    // that has already been sent keeps at least `floorRatio` of its draw, which
-    // is what lets the catch-up turns below read like the day rather than a
-    // different one.
+    // Apply each turn's own variation on top of the day's draw.
     const size = shape.size * lognormal(seed, index * 16, 1, MESSAGE_JITTER_SIGMA);
     const floor = Math.max(1, shape.size * FLOOR_RATIO);
     return {
@@ -355,15 +326,6 @@ function buildRow(
 
   for (let m = 0; m < messages; m += 1) addMessage(m);
 
-  // A row this Device already sent is a floor. If this draw came out light, the
-  // gap is added as turns at the size this row would have sent for them, so the
-  // figure shown at 06:00 still stands at 12:00 and the day only grows.
-  if (floorCost > 0 && cost < floorCost) {
-    const perMessage = cost / Math.max(1, messages);
-    const catchUp = Math.ceil((floorCost - cost) / Math.max(perMessage, 1e-9));
-    for (let m = messages; m < messages + catchUp; m += 1) addMessage(m);
-  }
-
   return {
     day,
     provider: mix.provider,
@@ -388,11 +350,10 @@ export function generateDays(
   days: readonly string[],
   now: Date,
   volume: VolumeOptions = {},
-  floor?: DayFloor,
 ): GeneratedRow[] {
   const rows: GeneratedRow[] = [];
   for (const day of days) {
-    const shape = shapeOfDay(deviceId, day, now, volume, floor);
+    const shape = shapeOfDay(deviceId, day, now, volume);
     const counts = MIX.map((mix) => Math.max(MIN_MESSAGES_PER_MODEL, Math.round(shape.messages * mix.share)));
     // Rounding can push a day past its shape by a few messages; keep the
     // weekday number honest rather than the shares.
@@ -402,7 +363,7 @@ export function generateDays(
     for (let i = 0; i < MIX.length; i += 1) {
       const mix = MIX[i]!;
       const messages = Math.max(MIN_MESSAGES_PER_MODEL, Math.round(counts[i]! * scale));
-      rows.push(buildRow(deviceId, day, mix, messages, shape, floor?.byModel.get(mix.model) ?? 0));
+      rows.push(buildRow(deviceId, day, mix, messages, shape));
     }
   }
   return rows.sort(
@@ -439,13 +400,7 @@ export interface GenerateOptions extends VolumeOptions {
   now?: Date;
   /** Days of complete history to rebuild from scratch. Default 7. */
   days?: number;
-  /**
-   * Rows this Device already uploaded for today and yesterday, so the growing
-   * days can be merged into them instead of replaced. The Collector keeps the
-   * watermark in its config; this script takes it as an argument and leaves
-   * the memory to the caller (cron, a state file, or nothing at all, in which
-   * case the merge only ever grows within one run).
-   */
+  /** Previously sent rows set a lower bound for each overlapping day and model. */
   previous?: readonly SyncDay[];
 }
 
@@ -465,58 +420,18 @@ export function generateSyncDays(options: GenerateOptions): SyncDay[] {
     jitter: options.jitter,
   };
 
-  const byKey = new Map<string, GeneratedRow>();
-  const key = (row: { day: string; model: string }) => `${row.day} ${row.model}`;
-
-  // Yesterday and today re-derive on every run, and the window slides, so a day
-  // near the front can be rebuilt at a new intensity on a later Sync too. Every
-  // day is measured against what the Device already claimed for it: the merge
-  // folds the two, and the floor keeps a light jitter draw from talking a day
-  // that is already on the server back down.
+  // Generate independently of saved state. Feeding rounded costs or summed
+  // receipt counts back into message generation adds turns on every retry.
+  const key = (row: SyncDay) => `${row.day} ${row.provider} ${row.model}`;
   const sent = new Map((options.previous ?? []).map((row) => [key(row), row]));
-  const claimedByDay = new Map<string, { row: GeneratedRow }[]>();
-  const claim = (row: GeneratedRow) => {
-    const list = claimedByDay.get(row.day) ?? [];
-    list.push({ row });
-    claimedByDay.set(row.day, list);
-  };
-  for (const row of options.previous ?? []) claim(row);
-
+  const dates: string[] = [];
   const historyStart = shiftDay(yesterday, -count);
   for (let day = historyStart; day <= today; day = shiftDay(day, 1)) {
-    const claimed = claimedByDay.get(day) ?? [];
-    const floor: DayFloor = {
-      // Receipts are one per message, so this is the count already on the server.
-      messages: claimed.reduce((sum, entry) => sum + entry.row.receipts.length, 0),
-      byModel: new Map(
-        MIX.map((mix) => [
-          mix.model,
-          Math.max(0, ...claimed.filter((entry) => entry.row.model === mix.model).map((entry) => entry.row.costUsd)),
-        ]),
-      ),
-    };
-    for (const row of generateDays(options.deviceId, [day], now, volume, floor)) {
-      claim(row);
-      const earlier = sent.get(key(row));
-      byKey.set(key(row), earlier ? mergeRow(earlier as GeneratedRow, row) : row);
-    }
+    dates.push(day);
   }
 
-  return [...byKey.values()]
-    .sort(
-      (a, b) =>
-        a.day.localeCompare(b.day) || a.provider.localeCompare(b.provider) || a.model.localeCompare(b.model),
-    )
-    .map((row): SyncDay => ({
-      day: row.day,
-      provider: row.provider,
-      model: row.model,
-      inputTokens: row.inputTokens,
-      cachedInputTokens: row.cachedInputTokens,
-      cacheWriteTokens: row.cacheWriteTokens,
-      outputTokens: row.outputTokens,
-      reasoningTokens: row.reasoningTokens,
-      costUsd: row.costUsd,
-      receipts: row.receipts,
-    }));
+  return generateDays(options.deviceId, dates, now, volume).map((row) => {
+    const earlier = sent.get(key(row));
+    return earlier ? mergeRow(earlier, row) : row;
+  });
 }
