@@ -10,12 +10,23 @@ const stagingDay = z.strictObject({
   modelCents: z.record(z.enum(KNOWN_MODELS), z.int().positive().max(1_000_000)),
 });
 
-export const StagingCostsSchema = z.strictObject({
-  days: z.array(stagingDay).min(1).max(60).refine(
-    (days) => days.every((row, i) => i === 0 || row.day > days[i - 1]!.day),
+// One POST carries at most this many days; a schedule may be longer and is
+// sent in batches.
+export const STAGING_BATCH_DAYS = 60;
+
+const ascendingDays = (max?: number) => {
+  const days = z.array(stagingDay).min(1);
+  return (max === undefined ? days : days.max(max)).refine(
+    (rows) => rows.every((row, i) => i === 0 || row.day > rows[i - 1]!.day),
     "Expected distinct dates in ascending order",
-  ),
-});
+  );
+};
+
+// The approved schedule file: any length, distinct ascending days.
+export const StagingScheduleSchema = ascendingDays();
+
+// One upload to the staging endpoint.
+export const StagingCostsSchema = z.strictObject({ days: ascendingDays(STAGING_BATCH_DAYS) });
 
 export type StagingDay = z.infer<typeof stagingDay>;
 

@@ -438,9 +438,9 @@ export function generateDays(
     if (targetCostUsd !== undefined && targetCostUsd > 0) {
       if (baseline > 0) {
         const factor = Math.max(0.01, Math.min(50_000, targetCostUsd / baseline));
-        // Messages carry at most MAX_MESSAGES_PER_MODEL turns of growth; the
-        // floor keeps a day that shrinks below the profile from vanishing.
-        const messageFactor = Math.max(0.05, Math.min(MAX_MESSAGES_PER_MODEL, factor));
+        // The floor keeps a day that shrinks below the profile from vanishing;
+        // each row's count is capped at MAX_MESSAGES_PER_MODEL below.
+        const messageFactor = Math.max(0.05, factor);
         sizeMultiplier = factor / messageFactor;
         messageCountScale = messageFactor;
       }
@@ -459,7 +459,12 @@ export function generateDays(
 
     for (let i = 0; i < MIX.length; i += 1) {
       const mix = MIX[i]!;
-      const messages = Math.max(MIN_MESSAGES_PER_MODEL, Math.round(counts[i]! * scale * messageCountScale));
+      // A row past the cap keeps its share: the exact rescale below grows its
+      // turns instead, so its receipts stay under the server's daily cap.
+      const messages = Math.max(
+        MIN_MESSAGES_PER_MODEL,
+        Math.min(MAX_MESSAGES_PER_MODEL, Math.round(counts[i]! * scale * messageCountScale)),
+      );
       const row = buildRowScaled(deviceId, day, mix, messages, shape, sizeMultiplier);
       const share = shares.get(mix.model);
       const scaledRow = share !== undefined ? scaleRowToCost(row, share) : row;

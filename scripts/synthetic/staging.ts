@@ -2,8 +2,9 @@ import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { nextSyncSlot, UtcDaySchema } from "@tokenburnmarket/core";
 import {
+  STAGING_BATCH_DAYS,
   STAGING_COST_PATH,
-  StagingCostsSchema,
+  StagingScheduleSchema,
   stagingTotalCents,
   type StagingDay,
 } from "@tokenburnmarket/core/staging";
@@ -13,7 +14,7 @@ import { inSyncSlot, nextWakeAt, SLOT_OFFSET_MS } from "./schedule.ts";
 // The approved cost simulation is independent of live device keys, usage and receipts.
 export function stagingPlan(startDay?: string): StagingDay[] {
   const file = new URL("./staging-costs.json", import.meta.url);
-  const { days } = StagingCostsSchema.parse({ days: JSON.parse(readFileSync(file, "utf8")) });
+  const days = StagingScheduleSchema.parse(JSON.parse(readFileSync(file, "utf8")));
   if (startDay === undefined) return days;
   UtcDaySchema.parse(startDay);
   return days.map((row, i) => ({ ...row, day: shiftDay(startDay, i) }));
@@ -86,7 +87,7 @@ export async function commandStaging(args: string[]): Promise<void> {
       continue;
     }
     let end = next + 1;
-    while (end < days.length && scheduledAt(days[end]!) <= now) end++;
+    while (end < days.length && end - next < STAGING_BATCH_DAYS && scheduledAt(days[end]!) <= now) end++;
     try {
       await postCosts(target, days.slice(next, end));
       console.log(`Staging accepted ${end - next} day(s) through ${days[end - 1]!.day}.`);

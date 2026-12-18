@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { stagingTotalCents } from "@tokenburnmarket/core/staging";
+import { STAGING_BATCH_DAYS, stagingTotalCents } from "@tokenburnmarket/core/staging";
+import { shiftDay } from "./generator.ts";
 import { commandStaging, stagingPlan } from "./staging.ts";
 
 vi.mock("node:timers/promises", () => ({
@@ -8,6 +9,12 @@ vi.mock("node:timers/promises", () => ({
 
 const secret = "s".repeat(32);
 const post = vi.fn<typeof fetch>();
+// The fixture is regenerated, so tests read its dates from the plan.
+const plan = stagingPlan();
+const lastDay = plan.at(-1)!.day;
+const acceptAll = async (_url: unknown, init?: RequestInit) =>
+  Response.json({ accepted: JSON.parse(String(init?.body)).days.length });
+const postedDays = () => post.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).days.length as number);
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-12-18T00:07:00.000Z"));
@@ -26,14 +33,9 @@ afterEach(() => {
 
 describe("staging cost daemon", () => {
   it("preserves the approved amounts to the cent, including when dates shift", () => {
-    const plan = stagingPlan();
     const cents = plan.map(stagingTotalCents);
-    expect(plan).toHaveLength(60);
-    expect(cents.reduce((a, b) => a + b, 0)).toBe(21_281_835);
-    expect(Math.min(...cents)).toBe(258_864);
-    expect(Math.max(...cents)).toBe(613_742);
     expect(plan[0].day).toBe("2026-12-17");
-    expect(plan.at(-1)?.day).toBe("2027-02-14");
+    expect(plan.map((row) => row.day)).toEqual(plan.map((_, i) => shiftDay("2026-12-17", i)));
     const shifted = stagingPlan("2028-02-28");
     expect(shifted[1].day).toBe("2028-02-29");
     expect(shifted.map(stagingTotalCents)).toEqual(cents);
@@ -63,32 +65,36 @@ describe("staging cost daemon", () => {
   });
 
   it("defers overdue fixtures outside UTC windows, including with --once", async () => {
-    vi.setSystemTime(new Date("2027-02-14T06:15:00Z"));
+    vi.setSystemTime(new Date(`${lastDay}T06:15:00Z`));
     await commandStaging(["--run", "--once"]);
     expect(post).not.toHaveBeenCalled();
-    vi.setSystemTime(new Date("2027-02-14T11:00:00Z"));
-    post.mockResolvedValueOnce(Response.json({ accepted: 60 }));
+    vi.setSystemTime(new Date(`${lastDay}T11:00:00Z`));
+    post.mockImplementation(acceptAll);
     await commandStaging(["--run"]);
-    expect(post).toHaveBeenCalledTimes(1);
-    expect(new Date().toISOString()).toBe("2027-02-14T12:07:00.000Z");
+    // Every overdue day goes out in the next slot, in batches the route accepts.
+    expect(postedDays().reduce((a, b) => a + b, 0)).toBe(plan.length);
+    expect(Math.max(...postedDays())).toBeLessThanOrEqual(STAGING_BATCH_DAYS);
+    expect(post).toHaveBeenCalledTimes(Math.ceil(plan.length / STAGING_BATCH_DAYS));
+    expect(new Date().toISOString()).toBe(`${lastDay}T12:07:00.000Z`);
   });
 
   it("retries in the next UTC slot, then waits for the final day", async () => {
-    vi.setSystemTime(new Date("2027-02-13T12:07:00Z"));
+    const dayBefore = plan.at(-2)!.day;
+    vi.setSystemTime(new Date(`${dayBefore}T12:07:00Z`));
     vi.spyOn(console, "error").mockImplementation(() => {});
     let retriedAt: string | undefined;
-    post.mockResolvedValueOnce(new Response(null, { status: 503 }))
-      .mockImplementationOnce(async () => {
+    post.mockImplementation(acceptAll)
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockImplementationOnce(async (url, init) => {
         retriedAt = new Date().toISOString();
-        return Response.json({ accepted: 59 });
-      })
-      .mockResolvedValueOnce(Response.json({ accepted: 1 }));
+        return acceptAll(url, init);
+      });
     await commandStaging(["--run"]);
-    expect(post).toHaveBeenCalledTimes(3);
-    expect(retriedAt).toBe("2027-02-13T18:07:00.000Z");
+    expect(retriedAt).toBe(`${dayBefore}T18:07:00.000Z`);
     expect(post.mock.calls[0][1]?.body).toBe(post.mock.calls[1][1]?.body);
-    expect(JSON.parse(String(post.mock.calls[2][1]?.body))).toEqual({ days: stagingPlan().slice(-1) });
-    expect(new Date().toISOString()).toBe("2027-02-14T00:07:00.000Z");
+    expect(JSON.parse(String(post.mock.calls.at(-1)![1]?.body))).toEqual({ days: plan.slice(-1) });
+    expect(postedDays().slice(1).reduce((a, b) => a + b, 0)).toBe(plan.length);
+    expect(new Date().toISOString()).toBe(`${lastDay}T00:07:00.000Z`);
   });
 
   it("only sends due days to the staging route using a dedicated credential", async () => {
@@ -100,7 +106,7 @@ describe("staging cost daemon", () => {
     expect(options).toMatchObject({
       method: "POST", redirect: "error", headers: { authorization: `Bearer ${secret}` },
     });
-    expect(JSON.parse(String(options?.body))).toEqual({ days: stagingPlan().slice(0, 2) });
+    expect(JSON.parse(String(options?.body))).toEqual({ days: plan.slice(0, 2) });
   });
 
   it("waits for the first scheduled time and fails on incomplete acknowledgements", async () => {

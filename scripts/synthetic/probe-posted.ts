@@ -4,7 +4,8 @@
 import { stagingTotalCents } from "@tokenburnmarket/core/staging";
 import { readFileSync } from "node:fs";
 import { readSyntheticDevice } from "./device.ts";
-import { generateSyncDays, type SyncDay } from "./generator.ts";
+import type { SyncDay } from "@tokenburnmarket/core";
+import { generateSyncDays } from "./generator.ts";
 
 const device = readSyntheticDevice()!;
 const file = new URL("./staging-costs.json", import.meta.url);
