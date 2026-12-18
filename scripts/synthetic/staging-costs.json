@@ -1,62 +1,673 @@
 [
-  {"day": "2026-12-17", "modelCents": {"claude-fable-5-2": 79379, "claude-opus-5-5": 416400, "claude-sonnet-5-5": 27373, "gpt-6.3-astra": 58360, "gemini-4-carbon": 20082, "gemini-4-neon": 12148}},
-  {"day": "2026-12-18", "modelCents": {"claude-fable-5-2": 69367, "claude-opus-5-5": 170772, "claude-sonnet-5-5": 32103, "gpt-6.3-astra": 58923, "gemini-4-carbon": 19364, "gemini-4-neon": 12851}},
-  {"day": "2026-12-19", "modelCents": {"claude-fable-5-2": 73929, "claude-opus-5-5": 150674, "claude-sonnet-5-5": 26463, "gpt-6.3-astra": 49540, "gemini-4-carbon": 16408, "gemini-4-neon": 10469}},
-  {"day": "2026-12-20", "modelCents": {"claude-fable-5-2": 63602, "claude-opus-5-5": 112813, "claude-sonnet-5-5": 23465, "gpt-6.3-astra": 46413, "gemini-4-carbon": 16131, "gemini-4-neon": 8927}},
-  {"day": "2026-12-21", "modelCents": {"claude-fable-5-2": 77643, "claude-opus-5-5": 131185, "claude-sonnet-5-5": 34177, "gpt-6.3-astra": 66405, "gemini-4-carbon": 21802, "gemini-4-neon": 11245}},
-  {"day": "2026-12-22", "modelCents": {"claude-fable-5-2": 58931, "claude-opus-5-5": 135102, "claude-sonnet-5-5": 34091, "gpt-6.3-astra": 65610, "gemini-4-carbon": 23102, "gemini-4-neon": 13750}},
-  {"day": "2026-12-23", "modelCents": {"claude-fable-5-2": 69915, "claude-opus-5-5": 165122, "claude-sonnet-5-5": 25670, "gpt-6.3-astra": 66682, "gemini-4-carbon": 20242, "gemini-4-neon": 11563}},
-  {"day": "2026-12-24", "modelCents": {"claude-fable-5-2": 88220, "claude-opus-5-5": 185980, "claude-sonnet-5-5": 41040, "gpt-6.3-astra": 64045, "gemini-4-carbon": 24413, "gemini-4-neon": 17714}},
-  {"day": "2026-12-25", "modelCents": {"claude-fable-5-2": 81698, "claude-opus-5-5": 178602, "claude-sonnet-5-5": 34683, "gpt-6.3-astra": 77084, "gemini-4-carbon": 25317, "gemini-4-neon": 14240}},
-  {"day": "2026-12-26", "modelCents": {"claude-fable-5-2": 64429, "claude-opus-5-5": 129476, "claude-sonnet-5-5": 19227, "gpt-6.3-astra": 43227, "gemini-4-carbon": 13722, "gemini-4-neon": 10791}},
-  {"day": "2026-12-27", "modelCents": {"claude-fable-5-2": 61004, "claude-opus-5-5": 123773, "claude-sonnet-5-5": 26476, "gpt-6.3-astra": 51268, "gemini-4-carbon": 13678, "gemini-4-neon": 10313}},
-  {"day": "2026-12-28", "modelCents": {"claude-fable-5-2": 69783, "claude-opus-5-5": 181176, "claude-sonnet-5-5": 32964, "gpt-6.3-astra": 61449, "gemini-4-carbon": 18134, "gemini-4-neon": 11673}},
-  {"day": "2026-12-29", "modelCents": {"claude-fable-5-2": 61868, "claude-opus-5-5": 177085, "claude-sonnet-5-5": 31194, "gpt-6.3-astra": 53715, "gemini-4-carbon": 16493, "gemini-4-neon": 13583}},
-  {"day": "2026-12-30", "modelCents": {"claude-fable-5-2": 79120, "claude-opus-5-5": 198746, "claude-sonnet-5-5": 35169, "gpt-6.3-astra": 59951, "gemini-4-carbon": 22730, "gemini-4-neon": 15012}},
-  {"day": "2026-12-31", "modelCents": {"claude-fable-5-2": 97336, "claude-opus-5-5": 154745, "claude-sonnet-5-5": 34939, "gpt-6.3-astra": 81184, "gemini-4-carbon": 20472, "gemini-4-neon": 14070}},
-  {"day": "2027-01-01", "modelCents": {"claude-fable-5-2": 68454, "claude-opus-5-5": 148945, "claude-sonnet-5-5": 26722, "gpt-6.3-astra": 59817, "gemini-4-carbon": 20854, "gemini-4-neon": 13732}},
-  {"day": "2027-01-02", "modelCents": {"claude-fable-5-2": 63521, "claude-opus-5-5": 164779, "claude-sonnet-5-5": 21194, "gpt-6.3-astra": 51106, "gemini-4-carbon": 16448, "gemini-4-neon": 13515}},
-  {"day": "2027-01-03", "modelCents": {"claude-fable-5-2": 60079, "claude-opus-5-5": 128322, "claude-sonnet-5-5": 18954, "gpt-6.3-astra": 49241, "gemini-4-carbon": 16677, "gemini-4-neon": 10601}},
-  {"day": "2027-01-04", "modelCents": {"claude-fable-5-2": 76766, "claude-opus-5-5": 164833, "claude-sonnet-5-5": 32224, "gpt-6.3-astra": 46063, "gemini-4-carbon": 17807, "gemini-4-neon": 13634}},
-  {"day": "2027-01-05", "modelCents": {"claude-fable-5-2": 67668, "claude-opus-5-5": 159429, "claude-sonnet-5-5": 28099, "gpt-6.3-astra": 64730, "gemini-4-carbon": 17767, "gemini-4-neon": 11127}},
-  {"day": "2027-01-06", "modelCents": {"claude-fable-5-2": 70601, "claude-opus-5-5": 162903, "claude-sonnet-5-5": 32731, "gpt-6.3-astra": 50097, "gemini-4-carbon": 17580, "gemini-4-neon": 12829}},
-  {"day": "2027-01-07", "modelCents": {"claude-fable-5-2": 95822, "claude-opus-5-5": 164005, "claude-sonnet-5-5": 33173, "gpt-6.3-astra": 55484, "gemini-4-carbon": 19167, "gemini-4-neon": 17854}},
-  {"day": "2027-01-08", "modelCents": {"claude-fable-5-2": 73936, "claude-opus-5-5": 207571, "claude-sonnet-5-5": 39781, "gpt-6.3-astra": 68365, "gemini-4-carbon": 22359, "gemini-4-neon": 17701}},
-  {"day": "2027-01-09", "modelCents": {"claude-fable-5-2": 48019, "claude-opus-5-5": 121052, "claude-sonnet-5-5": 25383, "gpt-6.3-astra": 42813, "gemini-4-carbon": 12809, "gemini-4-neon": 8788}},
-  {"day": "2027-01-10", "modelCents": {"claude-fable-5-2": 49118, "claude-opus-5-5": 125756, "claude-sonnet-5-5": 19609, "gpt-6.3-astra": 51975, "gemini-4-carbon": 12876, "gemini-4-neon": 10974}},
-  {"day": "2027-01-11", "modelCents": {"claude-fable-5-2": 75467, "claude-opus-5-5": 139928, "claude-sonnet-5-5": 27401, "gpt-6.3-astra": 63616, "gemini-4-carbon": 21940, "gemini-4-neon": 11857}},
-  {"day": "2027-01-12", "modelCents": {"claude-fable-5-2": 94143, "claude-opus-5-5": 172015, "claude-sonnet-5-5": 35758, "gpt-6.3-astra": 60713, "gemini-4-carbon": 28683, "gemini-4-neon": 14950}},
-  {"day": "2027-01-13", "modelCents": {"claude-fable-5-2": 77642, "claude-opus-5-5": 161935, "claude-sonnet-5-5": 30232, "gpt-6.3-astra": 57242, "gemini-4-carbon": 16906, "gemini-4-neon": 12372}},
-  {"day": "2027-01-14", "modelCents": {"claude-fable-5-2": 69494, "claude-opus-5-5": 208125, "claude-sonnet-5-5": 28902, "gpt-6.3-astra": 70039, "gemini-4-carbon": 18905, "gemini-4-neon": 14962}},
-  {"day": "2027-01-15", "modelCents": {"claude-fable-5-2": 68583, "claude-opus-5-5": 179864, "claude-sonnet-5-5": 35894, "gpt-6.3-astra": 58753, "gemini-4-carbon": 22626, "gemini-4-neon": 12365}},
-  {"day": "2027-01-16", "modelCents": {"claude-fable-5-2": 63750, "claude-opus-5-5": 150031, "claude-sonnet-5-5": 27046, "gpt-6.3-astra": 49586, "gemini-4-carbon": 19579, "gemini-4-neon": 11601}},
-  {"day": "2027-01-17", "modelCents": {"claude-fable-5-2": 49303, "claude-opus-5-5": 135438, "claude-sonnet-5-5": 25272, "gpt-6.3-astra": 42751, "gemini-4-carbon": 17696, "gemini-4-neon": 9197}},
-  {"day": "2027-01-18", "modelCents": {"claude-fable-5-2": 61101, "claude-opus-5-5": 157757, "claude-sonnet-5-5": 27900, "gpt-6.3-astra": 62873, "gemini-4-carbon": 17381, "gemini-4-neon": 13883}},
-  {"day": "2027-01-19", "modelCents": {"claude-fable-5-2": 80529, "claude-opus-5-5": 182462, "claude-sonnet-5-5": 25474, "gpt-6.3-astra": 62399, "gemini-4-carbon": 20747, "gemini-4-neon": 11212}},
-  {"day": "2027-01-20", "modelCents": {"claude-fable-5-2": 72506, "claude-opus-5-5": 153702, "claude-sonnet-5-5": 27292, "gpt-6.3-astra": 56335, "gemini-4-carbon": 15947, "gemini-4-neon": 11741}},
-  {"day": "2027-01-21", "modelCents": {"claude-fable-5-2": 89938, "claude-opus-5-5": 165188, "claude-sonnet-5-5": 26875, "gpt-6.3-astra": 59767, "gemini-4-carbon": 20190, "gemini-4-neon": 11998}},
-  {"day": "2027-01-22", "modelCents": {"claude-fable-5-2": 82800, "claude-opus-5-5": 171270, "claude-sonnet-5-5": 31333, "gpt-6.3-astra": 78546, "gemini-4-carbon": 28450, "gemini-4-neon": 15028}},
-  {"day": "2027-01-23", "modelCents": {"claude-fable-5-2": 71294, "claude-opus-5-5": 158839, "claude-sonnet-5-5": 27574, "gpt-6.3-astra": 45432, "gemini-4-carbon": 15001, "gemini-4-neon": 9704}},
-  {"day": "2027-01-24", "modelCents": {"claude-fable-5-2": 80726, "claude-opus-5-5": 137169, "claude-sonnet-5-5": 22553, "gpt-6.3-astra": 49399, "gemini-4-carbon": 16417, "gemini-4-neon": 10978}},
-  {"day": "2027-01-25", "modelCents": {"claude-fable-5-2": 78854, "claude-opus-5-5": 138780, "claude-sonnet-5-5": 24970, "gpt-6.3-astra": 65794, "gemini-4-carbon": 20570, "gemini-4-neon": 9811}},
-  {"day": "2027-01-26", "modelCents": {"claude-fable-5-2": 90449, "claude-opus-5-5": 175251, "claude-sonnet-5-5": 32321, "gpt-6.3-astra": 51025, "gemini-4-carbon": 19297, "gemini-4-neon": 15156}},
-  {"day": "2027-01-27", "modelCents": {"claude-fable-5-2": 70874, "claude-opus-5-5": 154901, "claude-sonnet-5-5": 25575, "gpt-6.3-astra": 55234, "gemini-4-carbon": 20568, "gemini-4-neon": 13194}},
-  {"day": "2027-01-28", "modelCents": {"claude-fable-5-2": 77571, "claude-opus-5-5": 182128, "claude-sonnet-5-5": 38974, "gpt-6.3-astra": 78969, "gemini-4-carbon": 25793, "gemini-4-neon": 18859}},
-  {"day": "2027-01-29", "modelCents": {"claude-fable-5-2": 63850, "claude-opus-5-5": 154330, "claude-sonnet-5-5": 24343, "gpt-6.3-astra": 55767, "gemini-4-carbon": 19600, "gemini-4-neon": 14300}},
-  {"day": "2027-01-30", "modelCents": {"claude-fable-5-2": 69631, "claude-opus-5-5": 110251, "claude-sonnet-5-5": 30035, "gpt-6.3-astra": 46829, "gemini-4-carbon": 19426, "gemini-4-neon": 12636}},
-  {"day": "2027-01-31", "modelCents": {"claude-fable-5-2": 65185, "claude-opus-5-5": 140361, "claude-sonnet-5-5": 25215, "gpt-6.3-astra": 62705, "gemini-4-carbon": 16281, "gemini-4-neon": 11162}},
-  {"day": "2027-02-01", "modelCents": {"claude-fable-5-2": 57484, "claude-opus-5-5": 161184, "claude-sonnet-5-5": 33554, "gpt-6.3-astra": 65687, "gemini-4-carbon": 18601, "gemini-4-neon": 14426}},
-  {"day": "2027-02-02", "modelCents": {"claude-fable-5-2": 85514, "claude-opus-5-5": 140546, "claude-sonnet-5-5": 26666, "gpt-6.3-astra": 46752, "gemini-4-carbon": 19598, "gemini-4-neon": 13486}},
-  {"day": "2027-02-03", "modelCents": {"claude-fable-5-2": 102091, "claude-opus-5-5": 177545, "claude-sonnet-5-5": 28628, "gpt-6.3-astra": 77311, "gemini-4-carbon": 19450, "gemini-4-neon": 13915}},
-  {"day": "2027-02-04", "modelCents": {"claude-fable-5-2": 63856, "claude-opus-5-5": 169434, "claude-sonnet-5-5": 31572, "gpt-6.3-astra": 61827, "gemini-4-carbon": 18724, "gemini-4-neon": 14438}},
-  {"day": "2027-02-05", "modelCents": {"claude-fable-5-2": 69128, "claude-opus-5-5": 168869, "claude-sonnet-5-5": 33877, "gpt-6.3-astra": 59685, "gemini-4-carbon": 20723, "gemini-4-neon": 11432}},
-  {"day": "2027-02-06", "modelCents": {"claude-fable-5-2": 55510, "claude-opus-5-5": 127021, "claude-sonnet-5-5": 21177, "gpt-6.3-astra": 39557, "gemini-4-carbon": 14245, "gemini-4-neon": 7608}},
-  {"day": "2027-02-07", "modelCents": {"claude-fable-5-2": 68573, "claude-opus-5-5": 150510, "claude-sonnet-5-5": 24172, "gpt-6.3-astra": 60453, "gemini-4-carbon": 16108, "gemini-4-neon": 13267}},
-  {"day": "2027-02-08", "modelCents": {"claude-fable-5-2": 79062, "claude-opus-5-5": 186357, "claude-sonnet-5-5": 27159, "gpt-6.3-astra": 62298, "gemini-4-carbon": 23432, "gemini-4-neon": 11589}},
-  {"day": "2027-02-09", "modelCents": {"claude-fable-5-2": 105473, "claude-opus-5-5": 187396, "claude-sonnet-5-5": 29719, "gpt-6.3-astra": 73767, "gemini-4-carbon": 27140, "gemini-4-neon": 14884}},
-  {"day": "2027-02-10", "modelCents": {"claude-fable-5-2": 78688, "claude-opus-5-5": 156670, "claude-sonnet-5-5": 29330, "gpt-6.3-astra": 54499, "gemini-4-carbon": 17462, "gemini-4-neon": 11492}},
-  {"day": "2027-02-11", "modelCents": {"claude-fable-5-2": 86584, "claude-opus-5-5": 168788, "claude-sonnet-5-5": 29327, "gpt-6.3-astra": 60797, "gemini-4-carbon": 25557, "gemini-4-neon": 15326}},
-  {"day": "2027-02-12", "modelCents": {"claude-fable-5-2": 90953, "claude-opus-5-5": 204782, "claude-sonnet-5-5": 39919, "gpt-6.3-astra": 63012, "gemini-4-carbon": 19855, "gemini-4-neon": 13221}},
-  {"day": "2027-02-13", "modelCents": {"claude-fable-5-2": 63770, "claude-opus-5-5": 123254, "claude-sonnet-5-5": 26846, "gpt-6.3-astra": 48892, "gemini-4-carbon": 19967, "gemini-4-neon": 11529}},
-  {"day": "2027-02-14", "modelCents": {"claude-fable-5-2": 43567, "claude-opus-5-5": 126916, "claude-sonnet-5-5": 24240, "gpt-6.3-astra": 47803, "gemini-4-carbon": 14422, "gemini-4-neon": 9347}}
+  {
+    "day": "2026-12-17",
+    "modelCents": {
+      "claude-fable-5-2": 79379,
+      "claude-opus-5-5": 416400,
+      "claude-sonnet-5-5": 27373,
+      "gpt-6.3-astra": 58360,
+      "gemini-4-carbon": 20082,
+      "gemini-4-neon": 12148
+    }
+  },
+  {
+    "day": "2026-12-18",
+    "modelCents": {
+      "claude-opus-5-5": 406648,
+      "claude-sonnet-5-5": 101347,
+      "claude-fable-5-2": 271185,
+      "gpt-6.3-astra": 149898,
+      "gemini-4-neon": 45844,
+      "gemini-4-carbon": 51272
+    }
+  },
+  {
+    "day": "2026-12-19",
+    "modelCents": {
+      "claude-opus-5-5": 613698,
+      "claude-sonnet-5-5": 155365,
+      "claude-fable-5-2": 403297,
+      "gpt-6.3-astra": 216672,
+      "gemini-4-neon": 68071,
+      "gemini-4-carbon": 70918
+    }
+  },
+  {
+    "day": "2026-12-20",
+    "modelCents": {
+      "claude-opus-5-5": 216315,
+      "claude-sonnet-5-5": 53626,
+      "claude-fable-5-2": 167478,
+      "gpt-6.3-astra": 87233,
+      "gemini-4-neon": 28101,
+      "gemini-4-carbon": 29214
+    }
+  },
+  {
+    "day": "2026-12-21",
+    "modelCents": {
+      "claude-opus-5-5": 802877,
+      "claude-sonnet-5-5": 205006,
+      "claude-fable-5-2": 574165,
+      "gpt-6.3-astra": 294817,
+      "gemini-4-neon": 96671,
+      "gemini-4-carbon": 102022
+    }
+  },
+  {
+    "day": "2026-12-22",
+    "modelCents": {
+      "claude-opus-5-5": 518816,
+      "claude-sonnet-5-5": 125749,
+      "claude-fable-5-2": 343415,
+      "gpt-6.3-astra": 183228,
+      "gemini-4-neon": 58200,
+      "gemini-4-carbon": 54839
+    }
+  },
+  {
+    "day": "2026-12-23",
+    "modelCents": {
+      "claude-opus-5-5": 430536,
+      "claude-sonnet-5-5": 108361,
+      "claude-fable-5-2": 254241,
+      "gpt-6.3-astra": 143159,
+      "gemini-4-neon": 43106,
+      "gemini-4-carbon": 44963
+    }
+  },
+  {
+    "day": "2026-12-24",
+    "modelCents": {
+      "claude-opus-5-5": 867135,
+      "claude-sonnet-5-5": 217855,
+      "claude-fable-5-2": 574978,
+      "gpt-6.3-astra": 324625,
+      "gemini-4-neon": 97365,
+      "gemini-4-carbon": 110672
+    }
+  },
+  {
+    "day": "2026-12-25",
+    "modelCents": {
+      "claude-opus-5-5": 395143,
+      "claude-sonnet-5-5": 99631,
+      "claude-fable-5-2": 261508,
+      "gpt-6.3-astra": 142323,
+      "gemini-4-neon": 44109,
+      "gemini-4-carbon": 47069
+    }
+  },
+  {
+    "day": "2026-12-26",
+    "modelCents": {
+      "claude-opus-5-5": 572674,
+      "claude-sonnet-5-5": 144617,
+      "claude-fable-5-2": 355126,
+      "gpt-6.3-astra": 187073,
+      "gemini-4-neon": 59978,
+      "gemini-4-carbon": 65161
+    }
+  },
+  {
+    "day": "2026-12-27",
+    "modelCents": {
+      "claude-opus-5-5": 647851,
+      "claude-sonnet-5-5": 159919,
+      "claude-fable-5-2": 415918,
+      "gpt-6.3-astra": 235805,
+      "gemini-4-neon": 70678,
+      "gemini-4-carbon": 75229
+    }
+  },
+  {
+    "day": "2026-12-28",
+    "modelCents": {
+      "claude-opus-5-5": 264660,
+      "claude-sonnet-5-5": 66529,
+      "claude-fable-5-2": 169343,
+      "gpt-6.3-astra": 96222,
+      "gemini-4-neon": 28636,
+      "gemini-4-carbon": 32328
+    }
+  },
+  {
+    "day": "2026-12-29",
+    "modelCents": {
+      "claude-opus-5-5": 460015,
+      "claude-sonnet-5-5": 116147,
+      "claude-fable-5-2": 315240,
+      "gpt-6.3-astra": 160850,
+      "gemini-4-neon": 53246,
+      "gemini-4-carbon": 52851
+    }
+  },
+  {
+    "day": "2026-12-30",
+    "modelCents": {
+      "claude-opus-5-5": 720403,
+      "claude-sonnet-5-5": 178020,
+      "claude-fable-5-2": 480919,
+      "gpt-6.3-astra": 253976,
+      "gemini-4-neon": 81319,
+      "gemini-4-carbon": 83773
+    }
+  },
+  {
+    "day": "2026-12-31",
+    "modelCents": {
+      "claude-opus-5-5": 555302,
+      "claude-sonnet-5-5": 140610,
+      "claude-fable-5-2": 392672,
+      "gpt-6.3-astra": 206190,
+      "gemini-4-neon": 66421,
+      "gemini-4-carbon": 66082
+    }
+  },
+  {
+    "day": "2027-01-01",
+    "modelCents": {
+      "claude-opus-5-5": 211519,
+      "claude-sonnet-5-5": 53092,
+      "claude-fable-5-2": 150433,
+      "gpt-6.3-astra": 78301,
+      "gemini-4-neon": 25334,
+      "gemini-4-carbon": 25592
+    }
+  },
+  {
+    "day": "2027-01-02",
+    "modelCents": {
+      "claude-opus-5-5": 283106,
+      "claude-sonnet-5-5": 72189,
+      "claude-fable-5-2": 192347,
+      "gpt-6.3-astra": 107315,
+      "gemini-4-neon": 32407,
+      "gemini-4-carbon": 31571
+    }
+  },
+  {
+    "day": "2027-01-03",
+    "modelCents": {
+      "claude-opus-5-5": 158589,
+      "claude-sonnet-5-5": 41065,
+      "claude-fable-5-2": 99514,
+      "gpt-6.3-astra": 57264,
+      "gemini-4-neon": 16874,
+      "gemini-4-carbon": 16586
+    }
+  },
+  {
+    "day": "2027-01-04",
+    "modelCents": {
+      "claude-opus-5-5": 201699,
+      "claude-sonnet-5-5": 51214,
+      "claude-fable-5-2": 129895,
+      "gpt-6.3-astra": 71059,
+      "gemini-4-neon": 21915,
+      "gemini-4-carbon": 23132
+    }
+  },
+  {
+    "day": "2027-01-05",
+    "modelCents": {
+      "claude-opus-5-5": 228404,
+      "claude-sonnet-5-5": 57319,
+      "claude-fable-5-2": 139696,
+      "gpt-6.3-astra": 78585,
+      "gemini-4-neon": 23643,
+      "gemini-4-carbon": 22750
+    }
+  },
+  {
+    "day": "2027-01-06",
+    "modelCents": {
+      "claude-opus-5-5": 432673,
+      "claude-sonnet-5-5": 110664,
+      "claude-fable-5-2": 311797,
+      "gpt-6.3-astra": 164055,
+      "gemini-4-neon": 52649,
+      "gemini-4-carbon": 57052
+    }
+  },
+  {
+    "day": "2027-01-07",
+    "modelCents": {
+      "claude-opus-5-5": 287576,
+      "claude-sonnet-5-5": 74561,
+      "claude-fable-5-2": 173510,
+      "gpt-6.3-astra": 104902,
+      "gemini-4-neon": 29361,
+      "gemini-4-carbon": 30856
+    }
+  },
+  {
+    "day": "2027-01-08",
+    "modelCents": {
+      "claude-opus-5-5": 384177,
+      "claude-sonnet-5-5": 97000,
+      "claude-fable-5-2": 237594,
+      "gpt-6.3-astra": 137836,
+      "gemini-4-neon": 40282,
+      "gemini-4-carbon": 42321
+    }
+  },
+  {
+    "day": "2027-01-09",
+    "modelCents": {
+      "claude-opus-5-5": 160020,
+      "claude-sonnet-5-5": 41806,
+      "claude-fable-5-2": 110057,
+      "gpt-6.3-astra": 62922,
+      "gemini-4-neon": 18527,
+      "gemini-4-carbon": 19738
+    }
+  },
+  {
+    "day": "2027-01-10",
+    "modelCents": {
+      "claude-opus-5-5": 95285,
+      "claude-sonnet-5-5": 24057,
+      "claude-fable-5-2": 64252,
+      "gpt-6.3-astra": 34479,
+      "gemini-4-neon": 10841,
+      "gemini-4-carbon": 11083
+    }
+  },
+  {
+    "day": "2027-01-11",
+    "modelCents": {
+      "claude-opus-5-5": 216251,
+      "claude-sonnet-5-5": 53269,
+      "claude-fable-5-2": 124712,
+      "gpt-6.3-astra": 72191,
+      "gemini-4-neon": 21095,
+      "gemini-4-carbon": 23055
+    }
+  },
+  {
+    "day": "2027-01-12",
+    "modelCents": {
+      "claude-opus-5-5": 197130,
+      "claude-sonnet-5-5": 50475,
+      "claude-fable-5-2": 141238,
+      "gpt-6.3-astra": 73362,
+      "gemini-4-neon": 23846,
+      "gemini-4-carbon": 26786
+    }
+  },
+  {
+    "day": "2027-01-13",
+    "modelCents": {
+      "claude-opus-5-5": 405324,
+      "claude-sonnet-5-5": 100051,
+      "claude-fable-5-2": 273880,
+      "gpt-6.3-astra": 148752,
+      "gemini-4-neon": 46139,
+      "gemini-4-carbon": 48479
+    }
+  },
+  {
+    "day": "2027-01-14",
+    "modelCents": {
+      "claude-opus-5-5": 240287,
+      "claude-sonnet-5-5": 60679,
+      "claude-fable-5-2": 173513,
+      "gpt-6.3-astra": 86972,
+      "gemini-4-neon": 29102,
+      "gemini-4-carbon": 30225
+    }
+  },
+  {
+    "day": "2027-01-15",
+    "modelCents": {
+      "claude-opus-5-5": 320670,
+      "claude-sonnet-5-5": 83161,
+      "claude-fable-5-2": 208710,
+      "gpt-6.3-astra": 116396,
+      "gemini-4-neon": 35220,
+      "gemini-4-carbon": 35366
+    }
+  },
+  {
+    "day": "2027-01-16",
+    "modelCents": {
+      "claude-opus-5-5": 323265,
+      "claude-sonnet-5-5": 79950,
+      "claude-fable-5-2": 210829,
+      "gpt-6.3-astra": 115325,
+      "gemini-4-neon": 35576,
+      "gemini-4-carbon": 36815
+    }
+  },
+  {
+    "day": "2027-01-17",
+    "modelCents": {
+      "claude-opus-5-5": 88856,
+      "claude-sonnet-5-5": 22372,
+      "claude-fable-5-2": 63006,
+      "gpt-6.3-astra": 33437,
+      "gemini-4-neon": 10643,
+      "gemini-4-carbon": 11111
+    }
+  },
+  {
+    "day": "2027-01-18",
+    "modelCents": {
+      "claude-opus-5-5": 393178,
+      "claude-sonnet-5-5": 99898,
+      "claude-fable-5-2": 271386,
+      "gpt-6.3-astra": 147512,
+      "gemini-4-neon": 45856,
+      "gemini-4-carbon": 49499
+    }
+  },
+  {
+    "day": "2027-01-19",
+    "modelCents": {
+      "claude-opus-5-5": 266326,
+      "claude-sonnet-5-5": 65463,
+      "claude-fable-5-2": 159113,
+      "gpt-6.3-astra": 89068,
+      "gemini-4-neon": 26811,
+      "gemini-4-carbon": 30072
+    }
+  },
+  {
+    "day": "2027-01-20",
+    "modelCents": {
+      "claude-opus-5-5": 107572,
+      "claude-sonnet-5-5": 26532,
+      "claude-fable-5-2": 65391,
+      "gpt-6.3-astra": 36681,
+      "gemini-4-neon": 11023,
+      "gemini-4-carbon": 11389
+    }
+  },
+  {
+    "day": "2027-01-21",
+    "modelCents": {
+      "claude-opus-5-5": 240620,
+      "claude-sonnet-5-5": 60424,
+      "claude-fable-5-2": 165161,
+      "gpt-6.3-astra": 87936,
+      "gemini-4-neon": 27893,
+      "gemini-4-carbon": 30774
+    }
+  },
+  {
+    "day": "2027-01-22",
+    "modelCents": {
+      "claude-opus-5-5": 199540,
+      "claude-sonnet-5-5": 50953,
+      "claude-fable-5-2": 123918,
+      "gpt-6.3-astra": 70205,
+      "gemini-4-neon": 20978,
+      "gemini-4-carbon": 23065
+    }
+  },
+  {
+    "day": "2027-01-23",
+    "modelCents": {
+      "claude-opus-5-5": 213941,
+      "claude-sonnet-5-5": 55205,
+      "claude-fable-5-2": 140351,
+      "gpt-6.3-astra": 79042,
+      "gemini-4-neon": 23697,
+      "gemini-4-carbon": 27074
+    }
+  },
+  {
+    "day": "2027-01-24",
+    "modelCents": {
+      "claude-opus-5-5": 86190,
+      "claude-sonnet-5-5": 21452,
+      "claude-fable-5-2": 64899,
+      "gpt-6.3-astra": 35233,
+      "gemini-4-neon": 10955,
+      "gemini-4-carbon": 12915
+    }
+  },
+  {
+    "day": "2027-01-25",
+    "modelCents": {
+      "claude-opus-5-5": 351483,
+      "claude-sonnet-5-5": 87753,
+      "claude-fable-5-2": 226519,
+      "gpt-6.3-astra": 125182,
+      "gemini-4-neon": 38406,
+      "gemini-4-carbon": 37891
+    }
+  },
+  {
+    "day": "2027-01-26",
+    "modelCents": {
+      "claude-opus-5-5": 380322,
+      "claude-sonnet-5-5": 96227,
+      "claude-fable-5-2": 222240,
+      "gpt-6.3-astra": 122678,
+      "gemini-4-neon": 37670,
+      "gemini-4-carbon": 41939
+    }
+  },
+  {
+    "day": "2027-01-27",
+    "modelCents": {
+      "claude-opus-5-5": 318510,
+      "claude-sonnet-5-5": 78911,
+      "claude-fable-5-2": 189929,
+      "gpt-6.3-astra": 110965,
+      "gemini-4-neon": 32131,
+      "gemini-4-carbon": 37271
+    }
+  },
+  {
+    "day": "2027-01-28",
+    "modelCents": {
+      "claude-opus-5-5": 362088,
+      "claude-sonnet-5-5": 91890,
+      "claude-fable-5-2": 266368,
+      "gpt-6.3-astra": 132433,
+      "gemini-4-neon": 44791,
+      "gemini-4-carbon": 43909
+    }
+  },
+  {
+    "day": "2027-01-29",
+    "modelCents": {
+      "claude-opus-5-5": 341263,
+      "claude-sonnet-5-5": 83985,
+      "claude-fable-5-2": 212753,
+      "gpt-6.3-astra": 119728,
+      "gemini-4-neon": 36069,
+      "gemini-4-carbon": 40581
+    }
+  },
+  {
+    "day": "2027-01-30",
+    "modelCents": {
+      "claude-opus-5-5": 337600,
+      "claude-sonnet-5-5": 84407,
+      "claude-fable-5-2": 219281,
+      "gpt-6.3-astra": 117849,
+      "gemini-4-neon": 37014,
+      "gemini-4-carbon": 41199
+    }
+  },
+  {
+    "day": "2027-01-31",
+    "modelCents": {
+      "claude-opus-5-5": 213044,
+      "claude-sonnet-5-5": 53656,
+      "claude-fable-5-2": 137337,
+      "gpt-6.3-astra": 76709,
+      "gemini-4-neon": 23249,
+      "gemini-4-carbon": 24387
+    }
+  },
+  {
+    "day": "2027-02-01",
+    "modelCents": {
+      "claude-opus-5-5": 389202,
+      "claude-sonnet-5-5": 98126,
+      "claude-fable-5-2": 271035,
+      "gpt-6.3-astra": 155423,
+      "gemini-4-neon": 45836,
+      "gemini-4-carbon": 47134
+    }
+  },
+  {
+    "day": "2027-02-02",
+    "modelCents": {
+      "claude-opus-5-5": 216313,
+      "claude-sonnet-5-5": 54687,
+      "claude-fable-5-2": 136639,
+      "gpt-6.3-astra": 77290,
+      "gemini-4-neon": 23207,
+      "gemini-4-carbon": 22516
+    }
+  },
+  {
+    "day": "2027-02-03",
+    "modelCents": {
+      "claude-opus-5-5": 200133,
+      "claude-sonnet-5-5": 51156,
+      "claude-fable-5-2": 142258,
+      "gpt-6.3-astra": 74778,
+      "gemini-4-neon": 23966,
+      "gemini-4-carbon": 25952
+    }
+  },
+  {
+    "day": "2027-02-04",
+    "modelCents": {
+      "claude-opus-5-5": 327500,
+      "claude-sonnet-5-5": 82436,
+      "claude-fable-5-2": 226689,
+      "gpt-6.3-astra": 120382,
+      "gemini-4-neon": 38271,
+      "gemini-4-carbon": 43803
+    }
+  },
+  {
+    "day": "2027-02-05",
+    "modelCents": {
+      "claude-opus-5-5": 376066,
+      "claude-sonnet-5-5": 97061,
+      "claude-fable-5-2": 263936,
+      "gpt-6.3-astra": 146677,
+      "gemini-4-neon": 44547,
+      "gemini-4-carbon": 45417
+    }
+  },
+  {
+    "day": "2027-02-06",
+    "modelCents": {
+      "claude-opus-5-5": 143379,
+      "claude-sonnet-5-5": 36692,
+      "claude-fable-5-2": 78189,
+      "gpt-6.3-astra": 49256,
+      "gemini-4-neon": 13267,
+      "gemini-4-carbon": 14407
+    }
+  },
+  {
+    "day": "2027-02-07",
+    "modelCents": {
+      "claude-opus-5-5": 128049,
+      "claude-sonnet-5-5": 33774,
+      "claude-fable-5-2": 89362,
+      "gpt-6.3-astra": 47915,
+      "gemini-4-neon": 15082,
+      "gemini-4-carbon": 16062
+    }
+  },
+  {
+    "day": "2027-02-08",
+    "modelCents": {
+      "claude-opus-5-5": 339478,
+      "claude-sonnet-5-5": 83247,
+      "claude-fable-5-2": 220340,
+      "gpt-6.3-astra": 120116,
+      "gemini-4-neon": 37232,
+      "gemini-4-carbon": 41653
+    }
+  },
+  {
+    "day": "2027-02-09",
+    "modelCents": {
+      "claude-opus-5-5": 339416,
+      "claude-sonnet-5-5": 85239,
+      "claude-fable-5-2": 240491,
+      "gpt-6.3-astra": 127346,
+      "gemini-4-neon": 40641,
+      "gemini-4-carbon": 40772
+    }
+  },
+  {
+    "day": "2027-02-10",
+    "modelCents": {
+      "claude-opus-5-5": 785420,
+      "claude-sonnet-5-5": 193163,
+      "claude-fable-5-2": 450654,
+      "gpt-6.3-astra": 253060,
+      "gemini-4-neon": 76142,
+      "gemini-4-carbon": 82829
+    }
+  },
+  {
+    "day": "2027-02-11",
+    "modelCents": {
+      "claude-opus-5-5": 265559,
+      "claude-sonnet-5-5": 69303,
+      "claude-fable-5-2": 171228,
+      "gpt-6.3-astra": 98659,
+      "gemini-4-neon": 28882,
+      "gemini-4-carbon": 31494
+    }
+  },
+  {
+    "day": "2027-02-12",
+    "modelCents": {
+      "claude-opus-5-5": 422066,
+      "claude-sonnet-5-5": 104117,
+      "claude-fable-5-2": 301325,
+      "gpt-6.3-astra": 157833,
+      "gemini-4-neon": 50745,
+      "gemini-4-carbon": 54032
+    }
+  },
+  {
+    "day": "2027-02-13",
+    "modelCents": {
+      "claude-opus-5-5": 382702,
+      "claude-sonnet-5-5": 96981,
+      "claude-fable-5-2": 240523,
+      "gpt-6.3-astra": 132697,
+      "gemini-4-neon": 40852,
+      "gemini-4-carbon": 44375
+    }
+  },
+  {
+    "day": "2027-02-14",
+    "modelCents": {
+      "claude-opus-5-5": 191564,
+      "claude-sonnet-5-5": 46319,
+      "claude-fable-5-2": 124123,
+      "gpt-6.3-astra": 64327,
+      "gemini-4-neon": 20983,
+      "gemini-4-carbon": 22437
+    }
+  },
+  {
+    "day": "2027-02-15",
+    "modelCents": {
+      "claude-opus-5-5": 360784,
+      "claude-sonnet-5-5": 90264,
+      "claude-fable-5-2": 233380,
+      "gpt-6.3-astra": 128233,
+      "gemini-4-neon": 39407,
+      "gemini-4-carbon": 41489
+    }
+  }
 ]
