@@ -107,11 +107,7 @@ describe("generateSyncDays", () => {
         row.reasoningTokens,
       0,
     );
-    // A weekday of a heavy user's work. The ceiling is the honest one: a day
-    // made entirely of Fable 5.2 or Astra at these medians would cost around
-    // $600, so anything past that is a whale. The floor sits under the mix as
-    // it stands, with room for a quieter weekday draw, because a heavy user
-    // still has a life on a Sunday. The ceiling is a ceiling, not a target.
+    // Allow room for quieter days and for a mix with more Fable or Astra.
     expect(cost).toBeGreaterThan(50);
     expect(cost).toBeLessThan(600);
     // Tokens: the board's heavy builders post 270M to 2.2B a day at the rates
@@ -202,9 +198,14 @@ describe("generateSyncDays", () => {
     return perDay;
   };
 
+  it("uses the same baseline message count throughout the week", () => {
+    const dates = Array.from({ length: 7 }, (_, i) => shiftDay(YESTERDAY, -i));
+    const counts = (rows: ReturnType<typeof generateDays>) => rows.map((row) => row.receipts.length);
+    const fixed = generateDays(DEVICE, dates, NOW, { intensity: 0, messagesPerDay: 3_021 });
+    expect(counts(generateDays(DEVICE, dates, NOW))).toEqual(counts(fixed));
+  });
+
   it("jitters a day's turn sizes without changing its message count", () => {
-    // Same weekday, same message count, different size draw: the two days read
-    // differently without one being busier than the other.
     const quiet = "2026-12-06";
     const loud = "2026-12-07";
     const volume = { intensity: 1, jitter: 0.3 };

@@ -27,6 +27,15 @@ its share of the existing schedule's total, subject to rounding and a minimum
 of one cent per model per day. The writer rejects a result that exceeds the
 per-model limit.
 
+`--jitter` sets the maximum deviation of each new day's total from that
+average. With `--cents=101432 --jitter=0.13`, every new day falls between
+$882.46 and $1,146.18 and the average is exactly $1,014.32. The writer rounds
+the limits inward to whole cents. Use `--jitter=0` for equal daily totals.
+Omitting the flag uses the daemon's saved jitter or 0.12 if unset.
+
+All dates start with the same baseline message count. Daily activity and
+`--spike` still influence which days cost more, within the jitter limits.
+
 ## Before enabling uploads
 
 Use a separate staging database. Apply the schema migrations with

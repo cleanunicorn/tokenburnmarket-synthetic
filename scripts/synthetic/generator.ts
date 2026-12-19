@@ -3,9 +3,8 @@
   looks like, decided by (deviceId, day, model) alone.
 
   Everything a day contains falls out of a hash of its identity, so the same
-  Device asking twice for the same day builds the same rows, and the next day's
-  numbers grow the way a real stretch of work grows: Sunday quieter than a
-  weekday, Saturday catching up, a rare deep-work day, a rare quiet one. `send`
+  Device asking twice for the same day builds the same rows. Each date starts
+  from the same baseline, with occasional deep-work and quiet days. `send`
   re-derives today and yesterday on every run, and merges what it finds into
   the rows already sent for those days, so a day uploaded at 06:00 and again at
   12:00 only ever grows, the way a real day does.
@@ -115,12 +114,8 @@ export function isSyntheticModel(model: string): boolean {
   return MIX.some((entry) => entry.model === model);
 }
 
-/*
-  Daily message volume by UTC weekday (0 is Sunday), the heavy-user profile.
-  A heavy user still has a life: Sunday runs about a half of a weekday,
-  Saturday catches up on what the weekend left. Volume options scale these.
-*/
-const WEEKDAY_MESSAGES = [1750, 3_200, 3_400, 3_500, 3_400, 3_300, 2_600];
+/** Daily message volume before intensity, noise and spikes. */
+const BASE_MESSAGES_PER_DAY = 3_021;
 
 /** Messages per model row: at least this many, so no model vanishes from a day. */
 const MIN_MESSAGES_PER_MODEL = 3;
@@ -131,7 +126,7 @@ const MIN_MESSAGES_PER_MODEL = 3;
  */
 const MAX_MESSAGES_PER_MODEL = 12_000;
 
-/** A day's messages swing by this lognormal factor around its weekday mean. */
+/** A day's messages swing by this lognormal factor around the baseline. */
 const DAY_NOISE_MEDIAN = 0.85;
 const DAY_NOISE_SIGMA = 0.28;
 
@@ -159,9 +154,9 @@ const MESSAGE_JITTER_SIGMA = 0.18;
 
 /** Volume knobs, so one generator serves the heavy-user default and the daemon. */
 export interface VolumeOptions {
-  /** Multiplies every weekday's message count. Default 1. */
+  /** Multiplies the daily baseline. Default 1. */
   intensity?: number;
-  /** Messages per day before the weekday profile, for fine tuning. Default 0. */
+  /** Additional messages per day before noise and spikes. Default 0. */
   messagesPerDay?: number;
   /**
    * How far a day's message sizes swing, as a fraction of the median. Default
@@ -237,10 +232,6 @@ export function shiftDay(day: string, days: number): string {
   return utcDay(new Date(Date.parse(`${day}T00:00:00.000Z`) + days * DAY_MS));
 }
 
-function weekdayOf(day: string): number {
-  return new Date(`${day}T00:00:00.000Z`).getUTCDay();
-}
-
 interface DayShape {
   /** Messages the whole day produces. */
   messages: number;
@@ -266,7 +257,7 @@ function shapeOfDay(
 ): DayShape {
   const today = utcDay(now);
   const intensity = volume.intensity ?? 1;
-  const base = WEEKDAY_MESSAGES[weekdayOf(day)]! * intensity + (volume.messagesPerDay ?? 0);
+  const base = BASE_MESSAGES_PER_DAY * intensity + (volume.messagesPerDay ?? 0);
   const seed = seed32(`${deviceId}:${day}`);
   const noise = lognormal(seed, 0, DAY_NOISE_MEDIAN, DAY_NOISE_SIGMA);
   // Deep work and quiet days happen; the noise tail carries both.
@@ -390,19 +381,16 @@ function modelMessageCounts(shape: DayShape): number[] {
   return MIX.map((mix) => Math.max(MIN_MESSAGES_PER_MODEL, Math.round(shape.messages * mix.share)));
 }
 
-/** Full-day cost for weighting a staging schedule, without minting receipts. */
-export function stagingDayWeight(day: string, jitter: number, spikeMultiplier: number): number {
+/** Relative activity for the writer, which applies jitter to the final daily totals. */
+export function stagingDayWeight(day: string, spikeMultiplier: number): number {
   const deviceId = sha256("staging-costs-writer").slice(0, 16);
-  const shape = shapeOfDay(deviceId, day, new Date(day), { jitter }, true, spikeMultiplier);
+  const shape = shapeOfDay(deviceId, day, new Date(day), { jitter: 0 }, true, spikeMultiplier);
   const counts = modelMessageCounts(shape);
   if (counts.some((count) => count > MAX_MESSAGES_PER_MODEL)) {
     throw new Error(`--spike exceeds the message limit on ${day}`);
   }
-  const cost = MIX.reduce((sum, mix, i) =>
+  return MIX.reduce((sum, mix, i) =>
     sum + buildRowScaled(deviceId, day, mix, counts[i]!, shape, 1, false).costUsd, 0);
-  // The writer also jitters the daily total independently of turn size.
-  const draw = unitFloat(seed32(`${deviceId}:${day}:total`), 0);
-  return cost * (1 + (draw - 0.5) * 2 * jitter);
 }
 
 /**
@@ -447,8 +435,7 @@ export function generateDays(
     // model's larger share and post the day over its figure.
     const shape = shapeOfDay(deviceId, day, now, volume, fixed);
     const counts = modelMessageCounts(shape);
-    // Rounding can push a day past its shape by a few messages; keep the
-    // weekday number honest rather than the shares.
+    // Scale down when rounding the model shares exceeds the day's message count.
     const total = counts.reduce((sum, n) => sum + n, 0);
     const scale = total > shape.messages ? shape.messages / total : 1;
     let messageCountScale = 1;

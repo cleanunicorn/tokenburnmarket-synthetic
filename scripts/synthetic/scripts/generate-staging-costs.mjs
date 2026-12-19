@@ -9,7 +9,8 @@
   --cents=X           Average daily budget in whole cents. Defaults to the
                       rounded schedule average. Alias: --avg-cents.
   --spike=X           Deep-work day multiplier (default 1.6).
-  --jitter=X          Daily variation (default from daemon or generator).
+  --jitter=X          Maximum daily deviation from the average, as a fraction
+                      from 0 to 1 (default from daemon or generator).
   --out=PATH          Write to a separate file.
   --dry-run           Preview without writing.
   --print             Print JSON to stdout without writing.
@@ -80,19 +81,34 @@ function uploadState() {
   return { frontier: dates.sort().at(-1), jitter: daemon?.jitter };
 }
 
-// Largest remainders keep each split exact. Reserve the minimum up front only
-// when a proportional split would leave a model below one cent per day.
-function allocate(total, weights, minimum) {
-  const sum = weights.reduce((a, b) => a + b, 0);
-  const reserve = weights.some((w) => total * w / sum < minimum) ? minimum : 0;
-  const available = total - reserve * weights.length;
-  const quotas = weights.map((w) => available * w / sum);
-  const cents = quotas.map((q) => reserve + Math.floor(q));
+// Award leftover cents to the largest fractional remainders.
+function roundQuotas(total, quotas) {
+  const cents = quotas.map(Math.floor);
   const remaining = total - cents.reduce((a, b) => a + b, 0);
   const order = quotas.map((q, i) => ({ i, remainder: q - Math.floor(q) }))
     .sort((a, b) => b.remainder - a.remainder);
   for (let i = 0; i < remaining; i++) cents[order[i].i]++;
   return cents;
+}
+
+function allocate(total, weights, minimum = 0) {
+  if (total === 0) return weights.map(() => 0);
+  const sum = weights.reduce((a, b) => a + b, 0);
+  const reserve = weights.some((w) => total * w / sum < minimum) ? minimum : 0;
+  const available = total - reserve * weights.length;
+  return roundQuotas(total, weights.map((w) => reserve + available * w / sum));
+}
+
+// Shrink every deviation by the same factor so busy and quiet days keep
+// their relative ordering. Centering first preserves the requested mean.
+function dailyBudgets(dates, budget, limit, spike) {
+  if (limit === 0 || dates.length === 1) return dates.map(() => budget);
+  const weights = dates.map((day) => stagingDayWeight(day, spike));
+  const mean = weights.reduce((sum, w) => sum + w, 0) / dates.length;
+  const peak = weights.reduce((max, w) => Math.max(max, Math.abs(w - mean)), 0);
+  const scale = Math.min(budget / mean, limit / peak);
+  const quotas = weights.map((w) => budget + (w - mean) * scale);
+  return roundQuotas(budget * dates.length, quotas);
 }
 
 const days = StagingScheduleSchema.parse(JSON.parse(readFileSync(SCHEDULE, "utf8")));
@@ -123,15 +139,22 @@ for (let day = from; ; day = shiftDay(day, 1)) {
 const total = budget * dates.length;
 if (!Number.isSafeInteger(total)) throw new Error("Schedule budget exceeds safe integer precision");
 
-// Split the full budget by the existing model mix, then spread each model's
-// cents over the same jittered days. Both totals survive integer rounding.
-const weights = dates.map((day) => stagingDayWeight(day, jitter, spike));
+// Round the permitted deviation inward and leave at least one cent per model.
+const limit = Math.min(Math.floor(budget * jitter), budget - models.length);
+const daily = dailyBudgets(dates, budget, limit, spike);
 const targets = allocate(total, mix, dates.length);
-const allocations = targets.map((target) => allocate(target, weights, 1));
-const out = dates.map((day, i) => ({
-  day,
-  modelCents: Object.fromEntries(models.map((model, j) => [model, allocations[j][i]])),
-}));
+// Reserve one cent per model per day, then draw each day's balance from
+// the remaining model totals. Rounding a model cannot change a day's cost.
+const remaining = targets.map((target) => target - dates.length);
+const out = dates.map((day, i) => {
+  const split = allocate(daily[i] - models.length, remaining);
+  const modelCents = {};
+  for (const [j, model] of models.entries()) {
+    modelCents[model] = 1 + split[j];
+    remaining[j] -= split[j];
+  }
+  return { day, modelCents };
+});
 const kept = days.filter((row) => row.day < from);
 const written = StagingScheduleSchema.parse([...kept, ...out]);
 const file = `[\n${written.map((row) => JSON.stringify(row)).join(",\n")}\n]\n`;
@@ -139,7 +162,7 @@ const file = `[\n${written.map((row) => JSON.stringify(row)).join(",\n")}\n]\n`;
 const log = values.print ? console.error : console.log;
 const dollars = (cents) => (cents / 100).toFixed(2);
 log(`Last posted day: ${state.frontier ?? "unknown"}`);
-log(`${from} to ${to}, average $${dollars(budget)}/day, jitter ${jitter * 100}%`);
+log(`${from} to ${to}, average $${dollars(budget)}/day, jitter limit ${jitter * 100}% ($${dollars(budget - limit)} to $${dollars(budget + limit)})`);
 log(`Mix: ${models.map((m, i) => `${m} ${(targets[i] * 100 / total).toFixed(1)}%`).join(", ")}`);
 log(`${written.length} days, ${kept.length} kept + ${out.length} new`);
 if (values.totals) {

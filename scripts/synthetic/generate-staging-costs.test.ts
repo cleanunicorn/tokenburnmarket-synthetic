@@ -135,3 +135,28 @@ it("keeps every model positive even at the minimum budget", () => {
   const rows = parse(read()).slice(original.length);
   expect(rows.map(stagingTotalCents)).toEqual(Array(60).fill(6));
 });
+
+it("bounds the final daily totals to 13% while preserving the exact average", () => {
+  const args = ["--from=2026-12-20", "--cents=101432", "--jitter=0.13", "--print"];
+  const preview = succeeds(...args);
+  expect(succeeds(...args)).toBe(preview);
+  const totals = parse(preview).map(stagingTotalCents);
+  expect(totals).toHaveLength(60);
+  expect(Math.min(...totals)).toBeGreaterThanOrEqual(88246);
+  expect(Math.max(...totals)).toBeLessThanOrEqual(114618);
+  expect(new Set(totals).size).toBeGreaterThan(1);
+  expect(totals.reduce((a, b) => a + b, 0)).toBe(60 * 101432);
+});
+
+it.each([
+  [101432, 0, 0],
+  [101, 0.009, 0],
+  [17, 0.13, 2],
+  [7, 1, 1],
+])("respects whole-cent bounds for a budget of %i and jitter %f", (budget, jitter, limit) => {
+  save("daemon.json", { lastSyncDay: original.at(-1)!.day, jitter });
+  const rows = parse(succeeds(`--cents=${budget}`, "--print")).slice(original.length);
+  const totals = rows.map(stagingTotalCents);
+  expect(totals.every((cents) => Math.abs(cents - budget) <= limit)).toBe(true);
+  expect(totals.reduce((a, b) => a + b, 0)).toBe(rows.length * budget);
+});
