@@ -1,14 +1,31 @@
 # Staging leaderboard
 
 Run `pnpm --filter @tokenburnmarket/synthetic staging` from the repository root
-to preview all 60 days offline. This command needs no configuration and writes
+to preview the current schedule offline. This command needs no configuration and writes
 no state. The amounts in [staging-costs.json](./staging-costs.json) are integer
-cents for six models. They average $6,218.56 per day from December 17, 2026
-through February 15, 2027. Use `--start-day=YYYY-MM-DD` to shift the series.
+cents for six models. Use `--start-day=YYYY-MM-DD` to shift the series.
 The daemon scales each day's turn sizes to the day's figure, so the posted
 usage keeps the mix's own cost per token: about $0.47 per million tokens,
 inside the $0.35 to $0.81 every builder on the board posts apart from the
 feed's own whale figure.
+
+## Regenerating the schedule
+
+From `scripts/synthetic`, preview the proposed replacement with
+`node scripts/generate-staging-costs.mjs --dry-run --totals`. Use `--print`
+for JSON on stdout or `--out=PATH` to save a separate file. Without these
+options the writer replaces the schedule after validating it.
+
+The writer keeps dates before `--from` and replaces the rest through `--to`
+(inclusive, 60 days by default). It starts after the latest posted date in
+`TBM_STATE_DIR` across `daemon.json`, `sent.json`, and the saved `skipThrough`
+date. It rejects earlier starts. Without upload history it appends by default.
+
+`--cents` (alias `--avg-cents`) sets the exact daily average for the new days.
+It defaults to the existing average rounded to whole cents. Each model gets
+its share of the existing schedule's total, subject to rounding and a minimum
+of one cent per model per day. The writer rejects a result that exceeds the
+per-model limit.
 
 ## Before enabling uploads
 

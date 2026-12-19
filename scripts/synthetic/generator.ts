@@ -141,7 +141,7 @@ const DAY_NOISE_SIGMA = 0.28;
  * decides how big each turn was. Two days with the same message count then
  * still read differently. Each day keeps the same draw across retries.
  */
-const DEFAULT_JITTER = 0.12;
+export const DEFAULT_JITTER = 0.12;
 
 /** Lower bound on a turn's size relative to the day's jitter draw. */
 export const FLOOR_RATIO = 0.72;
@@ -262,6 +262,7 @@ function shapeOfDay(
   volume: VolumeOptions,
   /** A day asked for a fixed figure is that whole day's figure, at any hour. */
   whole = false,
+  spikeMultiplier = 1.9,
 ): DayShape {
   const today = utcDay(now);
   const intensity = volume.intensity ?? 1;
@@ -270,7 +271,7 @@ function shapeOfDay(
   const noise = lognormal(seed, 0, DAY_NOISE_MEDIAN, DAY_NOISE_SIGMA);
   // Deep work and quiet days happen; the noise tail carries both.
   const rare = unitFloat(seed, 1);
-  const spike = rare > 0.96 ? 1.9 : rare < 0.04 ? 0.55 : 1;
+  const spike = rare > 0.96 ? spikeMultiplier : rare < 0.04 ? 0.55 : 1;
 
   const fraction = whole || day < today ? 1 : Math.min(1, Math.max(0.08, now.getUTCHours() / 24 + 0.05));
   return {
@@ -317,6 +318,7 @@ function buildRowScaled(
   messages: number,
   shape: DayShape,
   multiplier: number,
+  includeReceipts = true,
 ): GeneratedRow {
   const seed = seed32(`${deviceId}:${day}:${mix.model}`);
   const price = PRICES[mix.model];
@@ -359,6 +361,7 @@ function buildRowScaled(
         written * price.cacheWrite +
         output * price.output) /
       1_000_000;
+    if (!includeReceipts) return;
     // One receipt per message, hashed the way the Collector hashes a Claude
     // Code assistant message. A resumed session repeats a message, so the
     // stream dedupes on the hash like the real one does.
@@ -383,14 +386,23 @@ function buildRowScaled(
   };
 }
 
-function buildRow(
-  deviceId: string,
-  day: string,
-  mix: Mix,
-  messages: number,
-  shape: DayShape,
-): GeneratedRow {
-  return buildRowScaled(deviceId, day, mix, messages, shape, 1);
+function modelMessageCounts(shape: DayShape): number[] {
+  return MIX.map((mix) => Math.max(MIN_MESSAGES_PER_MODEL, Math.round(shape.messages * mix.share)));
+}
+
+/** Full-day cost for weighting a staging schedule, without minting receipts. */
+export function stagingDayWeight(day: string, jitter: number, spikeMultiplier: number): number {
+  const deviceId = sha256("staging-costs-writer").slice(0, 16);
+  const shape = shapeOfDay(deviceId, day, new Date(day), { jitter }, true, spikeMultiplier);
+  const counts = modelMessageCounts(shape);
+  if (counts.some((count) => count > MAX_MESSAGES_PER_MODEL)) {
+    throw new Error(`--spike exceeds the message limit on ${day}`);
+  }
+  const cost = MIX.reduce((sum, mix, i) =>
+    sum + buildRowScaled(deviceId, day, mix, counts[i]!, shape, 1, false).costUsd, 0);
+  // The writer also jitters the daily total independently of turn size.
+  const draw = unitFloat(seed32(`${deviceId}:${day}:total`), 0);
+  return cost * (1 + (draw - 0.5) * 2 * jitter);
 }
 
 /**
@@ -434,7 +446,7 @@ export function generateDays(
     // shifting split would let the merge with an earlier reading take each
     // model's larger share and post the day over its figure.
     const shape = shapeOfDay(deviceId, day, now, volume, fixed);
-    const counts = MIX.map((mix) => Math.max(MIN_MESSAGES_PER_MODEL, Math.round(shape.messages * mix.share)));
+    const counts = modelMessageCounts(shape);
     // Rounding can push a day past its shape by a few messages; keep the
     // weekday number honest rather than the shares.
     const total = counts.reduce((sum, n) => sum + n, 0);
