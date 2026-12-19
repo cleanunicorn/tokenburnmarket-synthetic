@@ -30,10 +30,8 @@ export function nextWakeAt(now: Date): number {
  * Whether a tick is due to send: inside a Sync window, and not already sent for
  * the newest day this feed would post.
  *
- * A window carries days ending today, so the newest day a post carries is today
- * at every slot. 00:07 posts a stub of today, and 06:07, 12:07 and 18:07
- * re-derive the same window to let today grow. Anything in `lastSyncDay` behind
- * today is therefore a day that has not been re-posted, and the next slot is due.
+ * A successful post through today covers the full scheduled day. Later
+ * slots retry only if the most recent success is still behind today.
  *
  * With nothing sent yet, a restart inside an open window sends at once. The
  * scheduler sleeps to the next slot after every tick, so a failed tick does

@@ -4,10 +4,23 @@ Run `pnpm --filter @tokenburnmarket/synthetic staging` from the repository root
 to preview the current schedule offline. This command needs no configuration and writes
 no state. The amounts in [staging-costs.json](./staging-costs.json) are integer
 cents for six models. Use `--start-day=YYYY-MM-DD` to shift the series.
-The daemon scales each day's turn sizes to the day's figure, so the posted
-usage keeps the mix's own cost per token: about $0.47 per million tokens,
-inside the $0.35 to $0.81 every builder on the board posts apart from the
-feed's own whale figure.
+
+## How the Device daemon uses the schedule
+
+The separate `daemon` command reads the schedule on each sync. Its default
+window covers today and the previous eight UTC dates. For each new day it
+uses the file's exact cents for each model. Device jitter affects simulated
+usage and leaves the scheduled costs unchanged.
+
+For dates still in the schedule, the daemon replays previously uploaded
+rows from `sent.json` unchanged, even if the file or jitter has changed.
+It skips dates through `skipThrough` and avoids reconstructing missing rows
+on or before `lastSyncDay`. Only a successful upload replaces the saved window.
+
+From `scripts/synthetic`, run `node --import ./resolve-hooks.mjs probe-posted.ts`
+with `PROBE_NOW` set to the UTC timestamp of interest to compare the prepared
+payload with the schedule offline. The probe reads the local Device and
+upload state and lists any differences by model.
 
 ## Regenerating the schedule
 

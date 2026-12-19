@@ -16,10 +16,8 @@
   `packages/cli/src/receipts.ts` hashes a Claude Code message
   (`sha256(message.id:requestId)`), so the stream fits its tokens.
 
-  Volume is an option (`VolumeOptions`), so the daemon can ask for more or less
-  burn without the shape of a day changing. The defaults are the heavy-user
-  profile; the daemon passes whatever ramp it is on. Receipts always scale with
-  messages, so the stream keeps fitting its tokens at any volume.
+  Volume options scale the default profile. Scheduled uploads instead use
+  the file's per-model costs and replay saved rows for previously sent days.
 
   What sets a day's cost per token is the token shape, not the prices. A real
   agent turn re-reads its whole session context every message, so input tokens
@@ -32,14 +30,14 @@
 
   A day can also be asked for a fixed cost: `targetCostUsd` scales the day's
   turn sizes until the day costs that much, and its receipts scale with the
-  messages so the stream keeps fitting its tokens. The daemon's approved
-  schedule uses this to post one figure per day instead of a ramp.
+  messages so the stream keeps fitting its tokens.
 
   Jitter changes message sizes by day. Replaying a completed day with the
   same settings produces identical rows, even with a saved upload.
 */
 import { createHash } from "node:crypto";
 import type { SyncDay } from "@tokenburnmarket/core";
+import type { StagingDay } from "@tokenburnmarket/core/staging";
 
 const DAY_MS = 86_400_000;
 
@@ -166,8 +164,7 @@ export interface VolumeOptions {
   /**
    * Ask for this many dollars for the day instead of the profile's volume. The
    * day's turn sizes scale until the day costs this much, receipts and all, so
-   * the stream keeps fitting its tokens. The schedule posts one figure per day;
-   * the ramp leaves this undefined and lets volume speak.
+   * the stream keeps fitting its tokens.
    */
   targetCostUsd?: number;
 }
@@ -412,6 +409,55 @@ function scaleRowToCost(row: GeneratedRow, costUsd: number): GeneratedRow {
   };
 }
 
+/** Days before yesterday. The scheduled window also includes yesterday and today. */
+export const SCHEDULE_HISTORY_DAYS = 7;
+
+interface ScheduledOptions {
+  deviceId: string;
+  now: Date;
+  schedule: readonly StagingDay[];
+  previous: readonly SyncDay[];
+  /** Complete days before yesterday, as in generateSyncDays. */
+  historyDays?: number;
+  skipThrough?: string;
+  lastSyncDay?: string | null;
+  jitter?: number;
+}
+
+/** Reuse posted days verbatim. Only new dates take their costs from the schedule. */
+export function generateScheduledDays(options: ScheduledOptions): SyncDay[] {
+  const { deviceId, now, schedule, previous, skipThrough, lastSyncDay, jitter } = options;
+  const today = utcDay(now);
+  const start = shiftDay(today, -(options.historyDays ?? SCHEDULE_HISTORY_DAYS) - 1);
+  const rows: SyncDay[] = [];
+  for (const { day, modelCents } of schedule) {
+    if (day < start || day > today || (skipThrough && day <= skipThrough)) continue;
+    const sent = previous.filter((row) => row.day === day);
+    if (sent.length) {
+      rows.push(...sent);
+      continue;
+    }
+    // Missing local history cannot safely reconstruct a previously posted day.
+    if (lastSyncDay && day <= lastSyncDay) continue;
+
+    const shape = shapeOfDay(deviceId, day, now, { jitter }, true);
+    const counts = modelMessageCounts(shape);
+    for (const [i, mix] of MIX.entries()) {
+      const target = modelCents[mix.model]! / 100;
+      const baseline = buildRowScaled(deviceId, day, mix, counts[i]!, shape, 1, false);
+      const projected = Math.round(counts[i]! * target / baseline.costUsd);
+      const messages = Math.max(MIN_MESSAGES_PER_MODEL, Math.min(MAX_MESSAGES_PER_MODEL, projected));
+      const row = buildRowScaled(deviceId, day, mix, messages, shape, 1);
+      rows.push(scaleRowToCost(row, target));
+    }
+  }
+  return rows.sort(compareRows);
+}
+
+function compareRows(a: SyncDay, b: SyncDay): number {
+  return a.day.localeCompare(b.day) || a.provider.localeCompare(b.provider) || a.model.localeCompare(b.model);
+}
+
 /**
  * Every row for one UTC day: one per model in the mix. Rows come back in the
  * order the Collector sorts them (provider, then model), so a dry run reads
@@ -485,10 +531,7 @@ export function generateDays(
       rows.push(scaledRow);
     }
   }
-  return rows.sort(
-    (a, b) =>
-      a.day.localeCompare(b.day) || a.provider.localeCompare(b.provider) || a.model.localeCompare(b.model),
-  );
+  return rows.sort(compareRows);
 }
 
 /* ------------------------------------------------------------------ */

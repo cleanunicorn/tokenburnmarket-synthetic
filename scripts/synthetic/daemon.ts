@@ -6,12 +6,8 @@
 
   1. Checks at 00:07, 06:07, 12:07 and 18:07 UTC until one Sync succeeds
      for the UTC day. A restart inside an open Sync window sends at once.
-  2. Posts the approved cost schedule, one figure per day, from
-     `staging-costs.json`. Each day is scaled to its approved figure and
-     re-derived at every Sync so today grows as the day goes; yesterday is
-     already complete. A day the server has not reached yet is held back,
-     because plausibility refuses a future day and the watermark must not
-     move over it.
+  2. Reads each model's approved cost from `staging-costs.json` for new
+     dates through today. Dates already in `sent.json` replay unchanged.
   3. Checks every row against the server's own plausibility checks before a
      single byte goes out, with the same code the server runs. A row that is
      not Verified does not get sent. The daemon would rather skip a Sync than
@@ -41,7 +37,7 @@ import {
   type SyncDay,
 } from "@tokenburnmarket/core";
 import { stagingTotalCents, type StagingDay } from "@tokenburnmarket/core/staging";
-import { generateSyncDays, shiftDay, utcDay } from "./generator.ts";
+import { generateScheduledDays, SCHEDULE_HISTORY_DAYS, shiftDay, utcDay } from "./generator.ts";
 import { inSyncSlot, nextWakeAt, tickDue } from "./schedule.ts";
 import { uploadSync } from "./upload.ts";
 import { readSendState, writeSendState } from "./send-state.ts";
@@ -55,20 +51,12 @@ import {
 
 /*
   What was last sent is not part of this state. It lives in `sent.json` beside
-  this file: a tick reads it from there to floor the growing days, and writes it
-  back there after a Sync.
+  this file. A successful Sync replaces that saved window.
 */
 
 const DAEMON_PATH = join(STATE_DIR, "daemon.json");
 
 const DEFAULT_SERVER_URL = "https://tokenburnmarket.vercel.app";
-
-/**
- * Days of history each Sync carries. The window is the seven days ending with
- * today: the schedule feed re-derives all of them, and a day the clock has
- * just turned over is posted with whatever the feed holds for it.
- */
-const HISTORY_DAYS = 7;
 
 /* ------------------------------------------------------------------ */
 /* Plausibility envelope                                               */
@@ -161,7 +149,7 @@ export interface DaemonState {
   history: { at: string; rows: number; verified: number; costUsd: number; ok: boolean; note: string }[];
 }
 
-function readDaemonState(): DaemonState | null {
+export function readDaemonState(): DaemonState | null {
   try {
     const parsed = JSON.parse(readFileSync(DAEMON_PATH, "utf8")) as DaemonState;
     if (typeof parsed.schedule !== "boolean") return null;
@@ -288,92 +276,72 @@ export async function daemonTick(options: TickOptions): Promise<TickResult> {
   }
   const today = utcDay(now);
 
-  // A tick before the schedule's first day has nothing to send: every posted
-  // day is a schedule day, and a day the schedule has not reached yet is held
-  // back. This also keeps a restart from re-deriving old days under new model
-  // IDs before the schedule has begun.
-  const range = scheduleRange(stagingPlan());
+  // Read one validated snapshot for this entire tick.
+  const schedule = stagingPlan();
+  const range = scheduleRange(schedule);
   if (range && today < range.first) {
     const note = `The schedule starts ${range.first}; today is ${today}.`;
     console.log(`[skip] ${today}: ${note}`);
     return { sent: false, note, days: [], latestDay: null };
   }
 
-  // The growing days are floored by what this Device already uploaded, which
-  // the last tick left in `sent.json`.
   const stateDir = options.stateDir;
   const saved = readSendState(stateDir);
-  const historyDays = options.historyDays ?? HISTORY_DAYS;
-
-  // The schedule is the plan. Only days the server has reached get sent: a
-  // future day is refused by plausibility, and the watermark must not move
-  // over a day that has not begun. Each posted day is scaled to its approved
-  // figure; today is re-derived so it grows as the day goes.
-  const target = new Map<string, number>();
-  for (const entry of stagingPlan()) {
-    // The schedule stores cents; the generator works in dollars.
-    const costUsd = stagingTotalCents(entry) / 100;
-    if (entry.day <= today) target.set(entry.day, costUsd);
-  }
-
-  // The generator scales each day's message count and turn sizes to its
-  // approved figure, receipts included, so a scaled day's stream keeps fitting
-  // its tokens. Only the days the schedule asks for are sent; days outside it
-  // are not part of this feed.
-  const scaled = generateSyncDays({
+  const rows = generateScheduledDays({
     deviceId: device.deviceId,
     now,
-    days: historyDays,
+    schedule,
+    historyDays: options.historyDays,
     jitter: state.jitter,
     previous: saved.days,
     skipThrough: saved.skipThrough,
-    targetCostPerDay: target,
-  }).filter((row) => target.has(row.day));
+    lastSyncDay: state.lastSyncDay,
+  });
 
-  if (scaled.length === 0) {
+  if (rows.length === 0) {
     const note = saved.skipThrough
       ? `Previous model mix already uploaded through ${saved.skipThrough}. No new days to send.`
       : `No schedule day in the window ending ${today}.`;
     console.log(`[skip] ${today}: ${note}`);
-    return { sent: false, note, days: scaled, latestDay: null };
+    return { sent: false, note, days: rows, latestDay: null };
   }
 
   // Rehearse against the server's own checks. A row that is not Verified, or
   // that brushes a cap, holds the whole Sync back.
-  const bad = scaled.flatMap((row) => checkEnvelope(row, now).problems);
+  const bad = rows.flatMap((row) => checkEnvelope(row, now).problems);
   if (bad.length > 0) {
     const note = `envelope check failed on ${bad.length} row(s): ${bad[0]}${bad.length > 1 ? " (+more)" : ""}`;
     console.log(`[skip] ${today}: ${note}`);
-    state.history.push({ at: now.toISOString(), rows: scaled.length, verified: 0, costUsd: 0, ok: false, note });
+    state.history.push({ at: now.toISOString(), rows: rows.length, verified: 0, costUsd: 0, ok: false, note });
     writeDaemonState(state, stateDir);
-    return { sent: false, note, days: scaled, latestDay: null };
+    return { sent: false, note, days: rows, latestDay: null };
   }
 
   let outcomes;
   try {
-    outcomes = await uploadSync(device, scaled, 120_000, "scheduled");
+    outcomes = await uploadSync(device, rows, 120_000, "scheduled");
   } catch (error) {
     const note = error instanceof Error ? error.message : String(error);
     console.log(`[fail] ${today}: ${note}`);
-    state.history.push({ at: now.toISOString(), rows: scaled.length, verified: 0, costUsd: 0, ok: false, note });
+    state.history.push({ at: now.toISOString(), rows: rows.length, verified: 0, costUsd: 0, ok: false, note });
     writeDaemonState(state, stateDir);
-    return { sent: false, note, days: scaled, latestDay: null };
+    return { sent: false, note, days: rows, latestDay: null };
   }
 
   const verified = outcomes.filter((d) => d.trustLevel === "verified").length;
-  const totalCost = scaled.reduce((sum, d) => sum + d.costUsd, 0);
+  const totalCost = round2(rows.reduce((sum, d) => sum + d.costUsd, 0));
   const note = `${outcomes.length} rows, ${verified} verified, $${totalCost.toFixed(0)} in payload`;
   console.log(`[sent] ${today}: ${note}`);
 
-  const latestDay = scaled.reduce((max, row) => (row.day > max ? row.day : max), scaled[0]!.day);
-  writeSendState(today, scaled, saved.skipThrough, stateDir);
+  const latestDay = rows.reduce((max, row) => (row.day > max ? row.day : max), rows[0]!.day);
+  writeSendState(today, rows, saved.skipThrough, stateDir);
   state.lastSyncDay = latestDay;
   state.last = { day: today, rows: outcomes.length, costUsd: totalCost, at: now.toISOString() };
   state.history.push({ at: now.toISOString(), rows: outcomes.length, verified, costUsd: totalCost, ok: true, note });
   state.history = state.history.slice(-40);
   writeDaemonState(state, stateDir);
 
-  return { sent: true, note, days: scaled, latestDay };
+  return { sent: true, note, days: rows, latestDay };
 }
 
 function round2(value: number): number {
@@ -390,11 +358,10 @@ async function logBoard(
   handle: string,
   days: readonly SyncDay[],
   now: Date,
-  schedule: readonly StagingDay[],
 ): Promise<void> {
   const board = await fetchWorldBoard(serverUrl);
   fetchCache.board = board;
-  const forecast = forecastLead(board ?? [], handle, days, now, schedule);
+  const forecast = forecastLead(board ?? [], handle, days, now, stagingPlan());
   const me = board?.find((row) => row.handle === handle);
   const first = board?.[0];
   if (me && first) {
@@ -517,7 +484,7 @@ export async function commandDaemon(): Promise<void> {
   if (!state) {
     state = freshScheduleState();
     writeDaemonState(state);
-    console.log("Schedule feed from staging-costs.json: one figure per day, no ramp.");
+    console.log("Schedule feed from staging-costs.json: exact costs per model and day.");
   }
 
   // A jitter flag on an existing state file rides along, so a restart can
@@ -537,11 +504,11 @@ export async function commandDaemon(): Promise<void> {
     const now = new Date();
     const result = await daemonTick({ device: connected, state, now });
     if (!result.sent && result.days.length > 0) process.exitCode = 1;
-    if (!hasFlag("no-board")) await logBoard(connected.serverUrl, connected.handle, result.sent ? result.days : [], now, schedule);
+    if (!hasFlag("no-board")) await logBoard(connected.serverUrl, connected.handle, result.sent ? result.days : [], now);
     return;
   }
 
-  console.log(`Window: ${HISTORY_DAYS} days of history, ending today.`);
+  console.log(`Window: ${SCHEDULE_HISTORY_DAYS + 2} days ending today.`);
 
   // Fire when the wall clock crosses a slot minute, or immediately when the
   // daemon starts inside one and has not sent yet.
@@ -569,7 +536,7 @@ export async function commandDaemon(): Promise<void> {
 
     if (!hasFlag("no-board") && Date.now() - lastBoardAt >= 6 * 3_600_000) {
       lastBoardAt = Date.now();
-      await logBoard(connected.serverUrl, connected.handle, lastSent ?? [], new Date(), schedule).catch(() => {});
+      await logBoard(connected.serverUrl, connected.handle, lastSent ?? [], new Date()).catch(() => {});
     }
 
     const afterTick = new Date();

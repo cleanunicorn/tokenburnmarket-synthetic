@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { generateDeviceKeyPair, KNOWN_MODELS, verifySyncBody, type SyncDay } from "@tokenburnmarket/core";
 import { afterAll, afterEach, expect, it, vi } from "vitest";
-import { scheduleCostFor, type DaemonState } from "./daemon.ts";
-import { generateDays } from "./generator.ts";
+import type { DaemonState } from "./daemon.ts";
+import { generateDays, generateScheduledDays } from "./generator.ts";
 import { stagingPlan } from "./staging.ts";
 import { uploadSync } from "./upload.ts";
 
@@ -37,6 +37,8 @@ const state = (): DaemonState => ({
   last: null,
   history: [],
 });
+
+afterEach(() => vi.unstubAllGlobals());
 
 afterAll(() => {
   for (const dir of roots) rmSync(dir, { recursive: true, force: true });
@@ -108,7 +110,6 @@ it("uploads the full window in ordered, independently signed pages within the by
   vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
     expect(new Headers(init.headers).get("x-sync-trigger")).toBe("scheduled");
     const body = String(init.body);
-    const fable = JSON.parse(body).payload.days.find((r: { model: string }) => r.model === "claude-fable-5-2");
     sizes.push(Buffer.byteLength(body));
     const verified = await verifySyncBody(device.publicKey, JSON.parse(body));
     if (!verified.ok) throw new Error(verified.error);
@@ -123,16 +124,12 @@ it("uploads the full window in ordered, independently signed pages within the by
   expect(Math.max(...sizes)).toBeLessThanOrEqual(3_500_000);
   expect(received).toEqual(result.days);
   expect(result.sent).toBe(true);
-  // Every posted day is the schedule's own figure for it, to the cent: each
-  // model's row is rescaled to its share, so the day sums to the approved cost
-  // with only rounding dust between.
-  for (const day of new Set(received.map((row) => row.day))) {
+  const plan = stagingPlan().filter(({ day }) => day >= "2026-12-17" && day <= "2026-12-25");
+  expect([...new Set(received.map((row) => row.day))]).toEqual(plan.map((row) => row.day));
+  for (const { day, modelCents } of plan) {
     const rows = received.filter((row) => row.day === day);
-    const cost = rows.reduce((sum, row) => sum + row.costUsd, 0);
-    const approved = scheduleCostFor(stagingPlan(), day)! / 100;
-    // Every day lands at its approved figure within a few percent: the day is
-    // scaled to it, and the last cent of drift is rounding across six rows.
-    expect(Math.abs(cost - approved)).toBeLessThanOrEqual(approved * 0.06);
+    expect(rows).toHaveLength(Object.keys(modelCents).length);
+    expect(Object.fromEntries(rows.map((r) => [r.model, Math.round(r.costUsd * 100)]))).toEqual(modelCents);
   }
   expect(run.history).toMatchObject([{ ok: true, rows: received.length, verified: received.length }]);
   expect(JSON.parse(readFileSync(join(dir, "sent.json"), "utf8")).days).toEqual(received);
@@ -163,7 +160,7 @@ it("does not mark a partial upload as sent when a page fails", async () => {
   expect(JSON.parse(readFileSync(join(dir, "sent.json"), "utf8")).days).toEqual(saved.days);
 }, 30_000);
 
-it("posts only schedule days, and a re-derived day never exceeds its figure", async () => {
+it("replays entire posted rows unchanged when jitter changes", async () => {
   const dir = scratchDir();
   const posts: SyncDay[][] = [];
   vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
@@ -173,22 +170,42 @@ it("posts only schedule days, and a re-derived day never exceeds its figure", as
   });
   const run = state();
   for (const at of ["2026-12-17T00:07:00Z", "2026-12-18T00:07:00Z", "2026-12-19T00:07:00Z"]) {
+    run.jitter = posts.length * 0.2;
     posts.push([]);
     expect((await tick(run, at, dir)).sent).toBe(true);
   }
-  const plan = stagingPlan();
-  // A fresh Device's first post carries the schedule's first day and nothing
-  // from before it at the profile's volume.
   expect(new Set(posts[0]!.map((row) => row.day))).toEqual(new Set(["2026-12-17"]));
-  for (const post of posts) {
-    for (const day of new Set(post.map((row) => row.day))) {
-      const cents = Math.round(post.filter((row) => row.day === day).reduce((sum, row) => sum + row.costUsd, 0) * 100);
-      expect(cents).toBeLessThanOrEqual(scheduleCostFor(plan, day)!);
-    }
-  }
-  // Yesterday re-derived the next day is the row already sent, model for model.
-  const key = (row: SyncDay) => `${row.model} ${row.costUsd}`;
-  const first = posts[1]!.filter((row) => row.day === "2026-12-18").map(key).sort();
-  const again = posts[2]!.filter((row) => row.day === "2026-12-18").map(key).sort();
-  expect(again).toEqual(first);
+  expect(posts[1]!.filter((row) => row.day === "2026-12-17")).toEqual(posts[0]);
+  expect(posts[2]!.filter((row) => row.day < "2026-12-19")).toEqual(posts[1]);
 }, 60_000);
+
+it("preserves previously sent figures even when they conflict with the file", async () => {
+  const dir = scratchDir();
+  const earlier = generateDays(device.deviceId, ["2026-12-17"], now);
+  writeFileSync(join(dir, "sent.json"), JSON.stringify({ derivedOn: "2026-12-17", days: earlier }));
+  const received: SyncDay[] = [];
+  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+    const page: SyncDay[] = JSON.parse(String(init.body)).payload.days;
+    received.push(...page);
+    return Response.json({ days: page.map(({ day }) => ({ day, trustLevel: "verified" })) });
+  });
+  const result = await tick(state(), "2026-12-18T00:07:00Z", dir);
+  expect(result.sent).toBe(true);
+  expect(received.filter((row) => row.day === "2026-12-17")).toEqual(earlier);
+  const next = stagingPlan().find((entry) => entry.day === "2026-12-18")!;
+  const fresh = received.filter((row) => row.day === next.day);
+  expect(Object.fromEntries(fresh.map((r) => [r.model, Math.round(r.costUsd * 100)]))).toEqual(next.modelCents);
+  expect(JSON.parse(readFileSync(join(dir, "sent.json"), "utf8")).days).toEqual(received);
+}, 30_000);
+
+it("honors the window, retired dates, and last successful date even with missing history", () => {
+  const amounts = Object.fromEntries(KNOWN_MODELS.map((model, i) => [model, i + 1]));
+  const schedule = [16, 17, 18, 19, 20, 26].map((d) => ({ day: `2026-12-${d}`, modelCents: amounts }));
+  const options = { schedule, now, deviceId: device.deviceId, previous: [] };
+  const dates = (rows: SyncDay[]) => [...new Set(rows.map((row) => row.day))];
+  expect(dates(generateScheduledDays(options))).toEqual(["2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20"]);
+  expect(dates(generateScheduledDays({ ...options, skipThrough: "2026-12-18" }))).toEqual(["2026-12-19", "2026-12-20"]);
+  const rows = generateScheduledDays({ ...options, lastSyncDay: "2026-12-19" });
+  expect(dates(rows)).toEqual(["2026-12-20"]);
+  expect(Object.fromEntries(rows.map((r) => [r.model, Math.round(r.costUsd * 100)]))).toEqual(amounts);
+});

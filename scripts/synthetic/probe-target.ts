@@ -1,7 +1,7 @@
 /**
  * Probe: how does the generator absorb a per-day target?
  *
- * Replays the daemon's own generation (live device, live sent.json) and sweeps
+ * Exercises the generic daily target, separate from the daemon's per-model schedule. Sweeps
  * one day's approved figure, reporting what comes back: posted cost against the
  * figure asked for, receipts against the 50K per-row cap, tokens, cost per
  * million processed tokens, and the first row that fails `checkEnvelope`.

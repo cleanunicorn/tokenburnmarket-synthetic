@@ -261,7 +261,7 @@ describe("generateSyncDays", () => {
   it(
     "never lowers a day that was already sent, whatever the jitter draw",
     () => {
-    // The daemon re-derives today and yesterday at every Sync. Across the hours
+    // Manual sends re-derive today and yesterday at every Sync. Across the hours
     // of one day, at jitters that swing hard, a figure already sent must stand.
     const hours = [3, 8, 13, 18, 22];
     const jitters = [0, 0.12, 0.3];

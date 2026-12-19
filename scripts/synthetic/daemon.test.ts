@@ -74,10 +74,8 @@ describe("tickDue", () => {
    * The daemon acts seven minutes into a slot, so the interesting instants are
    * 00:07, 06:07, 12:07 and 18:07, with the edges of the window around them.
    *
-   * A Sync window carries days ending today, so the newest day a post carries is
-   * today at every slot: 00:07 posts a stub of today, and the three later slots
-   * re-derive the same window to let today grow. `lastSyncDay` is that day.
-   * Anything behind it is a day that has not been re-posted.
+   * The first success through today covers the full day. Later slots
+   * are available to retry failed attempts.
    */
   const dueAt = (lastSyncDay: string | null, iso: string) => tickDue(lastSyncDay, new Date(iso));
 

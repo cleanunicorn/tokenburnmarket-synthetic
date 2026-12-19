@@ -11,43 +11,31 @@
  *
  * TBM_STATE_DIR points at a scratch copy of the state to try a reset.
  */
-import { readFileSync } from "node:fs";
-
 import { stagingTotalCents } from "@tokenburnmarket/core/staging";
 
-import { generateSyncDays } from "./generator.ts";
+import { generateScheduledDays } from "./generator.ts";
 import { readSyntheticDevice, STATE_DIR } from "./device.ts";
 import { readSendState } from "./send-state.ts";
-import { checkEnvelope } from "./daemon.ts";
+import { checkEnvelope, readDaemonState } from "./daemon.ts";
+import { stagingPlan } from "./staging.ts";
 
-const COSTS = new URL("./staging-costs.json", import.meta.url);
-/** A Sync runs in the window that opens at 00:00 UTC (SLOT_OFFSET_MS = 7 minutes). */
-const SLOT = "00:07:00.000Z";
-/**
- * `generateSyncDays` reads `days` as history before yesterday and always adds
- * yesterday and today, so the daemon's 7-day window is 5 here. Passing 7 posts
- * nine days and reads as though the daemon were carrying more than it does.
- */
-const HISTORY_BEFORE_YESTERDAY = 5;
-
-const targets = new Map<string, number>();
-for (const entry of JSON.parse(readFileSync(COSTS, "utf8")) as { day: string; modelCents: Record<string, number> }[]) {
-  targets.set(entry.day, stagingTotalCents(entry) / 100);
-}
-
+const schedule = stagingPlan();
+const targets = new Map(schedule.map((entry) => [entry.day, stagingTotalCents(entry) / 100]));
+const state = readDaemonState();
 const device = readSyntheticDevice()!;
 const sendState = readSendState();
 
 const day = process.argv[2] ?? "2026-12-17";
-const now = new Date(`${day}T${SLOT}`);
+const now = new Date(`${day}T00:07:00.000Z`);
 
-const days = generateSyncDays({
+const days = generateScheduledDays({
   deviceId: device.deviceId,
   now,
-  days: HISTORY_BEFORE_YESTERDAY,
+  schedule,
+  lastSyncDay: state?.lastSyncDay,
+  jitter: state?.jitter,
   previous: sendState.days,
   skipThrough: sendState.skipThrough,
-  targetCostPerDay: targets,
 });
 
 const byDay = new Map<string, typeof days>();
