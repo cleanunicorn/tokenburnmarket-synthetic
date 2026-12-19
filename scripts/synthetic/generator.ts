@@ -22,6 +22,15 @@
   profile; the daemon passes whatever ramp it is on. Receipts always scale with
   messages, so the stream keeps fitting its tokens at any volume.
 
+  What sets a day's cost per token is the token shape, not the prices. A real
+  agent turn re-reads its whole session context every message, so input tokens
+  outnumber output roughly a hundred to one, and the vast majority of that
+  input is a cache read at a tenth to a fifth of the base rate. The board
+  prices that shape: every builder on the leaderboard except cleanunicorn —
+  the feed's own whale figure — burns at $0.35 to $0.81 per million tokens,
+  median $0.46. The mix below is tuned to about $0.47 per million, so a day
+  of it costs what the tokens it moves cost on the board, not a whale's.
+
   A day can also be asked for a fixed cost: `targetCostUsd` scales the day's
   turn sizes until the day costs that much, and its receipts scale with the
   messages so the stream keeps fitting its tokens. The daemon's approved
@@ -82,18 +91,24 @@ interface Mix {
   the bulk jobs in Codex, and the two Gemini 4s the agents run through Antigravity.
   Shares sum to 1.
 
+  Medians are per assistant message. The input median is the session context a
+  turn re-reads — tens of thousands of tokens on a heavy agent day — and the
+  output median is the turn itself, which for a tool-calling agent is short.
+  That ratio is what puts the mix on the board's $0.35–$0.81 per million:
+  the dearest models earn their price by reasoning, not by burning output.
+
   Gemini's cacheRead is the implicit cache read: the API bills it at the caching
   rate but still counts the tokens, so a message can read 0.7 of its input from
   cache and write nothing. Anthropic and OpenAI write a prefix once and then
   read it back, so their cacheWrite is small and their cacheRead is the rest.
 */
 const MIX: readonly Mix[] = [
-  { model: "claude-opus-5-5", provider: "claude", share: 0.2, cacheRead: 0.92, cacheWrite: 0.05, medianInput: 900, medianOutput: 2_400, reasoning: 0.3 },
-  { model: "claude-sonnet-5-5", provider: "claude", share: 0.16, cacheRead: 0.88, cacheWrite: 0.07, medianInput: 700, medianOutput: 1_500, reasoning: 0.15 },
-  { model: "claude-fable-5-2", provider: "claude", share: 0.05, cacheRead: 0.9, cacheWrite: 0.06, medianInput: 1_100, medianOutput: 3_200, reasoning: 0.45 },
-  { model: "gpt-6.3-astra", provider: "codex", share: 0.07, cacheRead: 0.6, cacheWrite: 0.25, medianInput: 1_600, medianOutput: 1_100, reasoning: 0.4 },
-  { model: "gemini-4-neon", provider: "gemini", share: 0.05, cacheRead: 0.7, cacheWrite: 0, medianInput: 800, medianOutput: 1_400, reasoning: 0.25 },
-  { model: "gemini-4-carbon", provider: "gemini", share: 0.03, cacheRead: 0.55, cacheWrite: 0, medianInput: 1_200, medianOutput: 1_800, reasoning: 0.35 },
+  { model: "claude-opus-5-5", provider: "claude", share: 0.13, cacheRead: 0.965, cacheWrite: 0.04, medianInput: 110_000, medianOutput: 1_300, reasoning: 0.3 },
+  { model: "claude-sonnet-5-5", provider: "claude", share: 0.46, cacheRead: 0.94, cacheWrite: 0.05, medianInput: 100_000, medianOutput: 800, reasoning: 0.15 },
+  { model: "claude-fable-5-2", provider: "claude", share: 0.02, cacheRead: 0.95, cacheWrite: 0.05, medianInput: 130_000, medianOutput: 1_400, reasoning: 0.45 },
+  { model: "gpt-6.3-astra", provider: "codex", share: 0.04, cacheRead: 0.96, cacheWrite: 0.04, medianInput: 100_000, medianOutput: 700, reasoning: 0.4 },
+  { model: "gemini-4-neon", provider: "gemini", share: 0.23, cacheRead: 0.93, cacheWrite: 0, medianInput: 75_000, medianOutput: 800, reasoning: 0.25 },
+  { model: "gemini-4-carbon", provider: "gemini", share: 0.12, cacheRead: 0.91, cacheWrite: 0, medianInput: 90_000, medianOutput: 850, reasoning: 0.35 },
 ];
 
 export function isSyntheticModel(model: string): boolean {

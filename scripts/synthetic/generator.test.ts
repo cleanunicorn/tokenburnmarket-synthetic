@@ -114,12 +114,39 @@ describe("generateSyncDays", () => {
     // still has a life on a Sunday. The ceiling is a ceiling, not a target.
     expect(cost).toBeGreaterThan(50);
     expect(cost).toBeLessThan(600);
-    expect(tokens).toBeGreaterThan(2_000_000);
-    expect(tokens).toBeLessThan(200_000_000);
+    // Tokens: the board's heavy builders post 270M to 2.2B a day at the rates
+    // they charge, and this profile lands mid-band. A ghost posts under 2M;
+    // an output-heavy day shaped like the old mix would post tens of millions
+    // for the same money, which is the whale's shape, not the board's.
+    expect(tokens).toBeGreaterThan(100_000_000);
+    expect(tokens).toBeLessThan(1_200_000_000);
     for (const row of rows) {
       // Cached input dominates a real session: context is re-read every turn.
       expect(row.cachedInputTokens).toBeGreaterThan(row.inputTokens);
     }
+  });
+
+  it("burns at the board's common cost per token", () => {
+    // Every builder on the leaderboard except cleanunicorn — the feed's own
+    // whale figure — burns at $0.35 to $0.81 per million tokens, median
+    // $0.46. Cost per token is the mix's token shape: the session context
+    // re-read every turn, most of it a cache read. A generated week lands in
+    // that band, so the tokens the feed moves cost what they cost on the board.
+    const days = generateSyncDays({ deviceId: DEVICE, now: NOW, days: 7 });
+    const cost = days.reduce((sum, row) => sum + row.costUsd, 0);
+    const tokens = days.reduce(
+      (sum, row) =>
+        sum +
+        row.inputTokens +
+        row.cachedInputTokens +
+        row.cacheWriteTokens +
+        row.outputTokens +
+        row.reasoningTokens,
+      0,
+    );
+    const perMillion = (cost / tokens) * 1_000_000;
+    expect(perMillion).toBeGreaterThanOrEqual(0.35);
+    expect(perMillion).toBeLessThanOrEqual(0.81);
   });
 
   it("scales a day to a fixed cost target and stays plausible", () => {
@@ -265,17 +292,22 @@ describe("generateSyncDays", () => {
     60_000,
   );
 
-  it("keeps every row inside the Collector's caps at full jitter", () => {
-    const days = generateSyncDays({ deviceId: DEVICE, now: NOW, days: 12, intensity: 16, jitter: 0.35 });
-    for (const row of days) {
-      expect(SyncDaySchema.safeParse(row).success).toBe(true);
-      expect(row.receipts.length).toBeGreaterThan(0);
-      expect(new Set(row.receipts).size).toBe(row.receipts.length);
-      expect(
-        checkPlausibility(usageDayInputFromSyncDay(row), { now: NOW }).trustLevel,
-      ).toBe("verified");
-    }
-  });
+  it(
+    "keeps every row inside the Collector's caps at full jitter",
+    () => {
+      const days = generateSyncDays({ deviceId: DEVICE, now: NOW, days: 12, intensity: 16, jitter: 0.35 });
+      for (const row of days) {
+        expect(SyncDaySchema.safeParse(row).success).toBe(true);
+        expect(row.receipts.length).toBeGreaterThan(0);
+        expect(new Set(row.receipts).size).toBe(row.receipts.length);
+        expect(
+          checkPlausibility(usageDayInputFromSyncDay(row), { now: NOW }).trustLevel,
+        ).toBe("verified");
+      }
+    },
+    // Sixteen times the volume for twelve days: half a million receipts to hash.
+    30_000,
+  );
 
   it("differs between devices, the way two people differ", () => {
     const other = generateSyncDays({

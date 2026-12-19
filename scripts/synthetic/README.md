@@ -3,8 +3,12 @@
 Run `pnpm --filter @tokenburnmarket/synthetic staging` from the repository root
 to preview all 60 days offline. This command needs no configuration and writes
 no state. The amounts in [staging-costs.json](./staging-costs.json) are integer
-cents for six models. They average $3,500.77 per day from December 17, 2026
-through February 14, 2027. Use `--start-day=YYYY-MM-DD` to shift the series.
+cents for six models. They average $6,218.56 per day from December 17, 2026
+through February 15, 2027. Use `--start-day=YYYY-MM-DD` to shift the series.
+The daemon scales each day's turn sizes to the day's figure, so the posted
+usage keeps the mix's own cost per token: about $0.47 per million tokens,
+inside the $0.35 to $0.81 every builder on the board posts apart from the
+feed's own whale figure.
 
 ## Before enabling uploads
 

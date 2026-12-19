@@ -42,7 +42,9 @@ describe("checkEnvelope", () => {
 
   it("names a cost above any model's price", () => {
     const row = rows.find((r) => r.model === "claude-opus-5-5")!;
-    const verdict = checkEnvelope({ ...row, costUsd: row.costUsd * 500 }, NOW);
+    // Opus burns at about $0.56 per million on this mix, and the envelope's
+    // ceiling is $2,000, so a cost a few thousand times the row's own clears it.
+    const verdict = checkEnvelope({ ...row, costUsd: row.costUsd * 5_000 }, NOW);
     expect(verdict.ok).toBe(false);
     expect(verdict.problems.join(" ")).toMatch(/any model's price|quarantined/);
   });
